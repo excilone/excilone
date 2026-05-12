@@ -1,5 +1,5 @@
 import type { CoreUnit, Unit } from '../types.js'
-import { __meta, type UnitKey } from './meta.js'
+import { meta, type UnitKey } from './meta.js'
 
 export function createUnit<
   T,
@@ -9,7 +9,7 @@ export function createUnit<
 >(id: symbol, sync: S, key: K, bind: boolean, payload: CoreUnit<T, S, D>) {
   return {
     ...payload,
-    [__meta]: {
+    [meta]: {
       identity: id,
       bind,
       key,

@@ -1,6 +1,6 @@
 import type { Container, Unit } from '../types.js'
 import { createContext } from './context.js'
-import { __meta } from './meta.js'
+import { meta } from './meta.js'
 import { getValue, type Resolve } from './resolver.js'
 
 export function createContainer(sync: false): Container<false>
@@ -35,7 +35,7 @@ async function execute<T, G extends Generator<Resolve<T>, T, T>>(
     const { unit, values } = result.value
     const value = unit.factory(values)
 
-    return execute(generator, generator.next(unit[__meta].sync ? value : await value))
+    return execute(generator, generator.next(unit[meta].sync ? value : await value))
   } catch (error) {
     return execute(generator, generator.throw(error))
   }
@@ -48,7 +48,7 @@ function executeSync<T, G extends Generator<Resolve<T>, T, T | Promise<T>>>(
   if (result.done) return result.value
   try {
     const { unit, values } = result.value
-    const value = unit[__meta].sync
+    const value = unit[meta].sync
       ? unit.factory(values)
       : Promise.resolve(unit.factory(values))
     return executeSync(generator, generator.next(value))

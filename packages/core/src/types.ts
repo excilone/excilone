@@ -1,4 +1,4 @@
-import type { __meta, Meta, UnitKey } from './internal/meta.js'
+import type { Meta, meta, UnitKey } from './internal/meta.js'
 
 export type Factory<T, S extends boolean, D extends readonly Unit[]> = (
   deps: MapUnits<D, S>
@@ -16,7 +16,7 @@ export interface Unit<
   // biome-ignore lint/suspicious/noExplicitAny: any needed for generic constraints
   D extends readonly Unit[] = any,
 > extends CoreUnit<T, S, D> {
-  readonly [__meta]: Meta<K>
+  readonly [meta]: Meta<K>
   as<NewKey extends UnitKey>(k: NewKey): Unit<T, S, NewKey, D>
 }
 

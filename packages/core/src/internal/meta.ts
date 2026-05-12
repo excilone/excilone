@@ -1,4 +1,4 @@
-export const __meta: unique symbol = Symbol.for('@excilone/core:meta')
+export const meta: unique symbol = Symbol.for('@excilone/core:meta')
 
 export type UnitKey = string | symbol
 

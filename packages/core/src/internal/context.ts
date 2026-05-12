@@ -1,6 +1,6 @@
 import { CycleError } from '../errors.js'
 import type { Unit } from '../types.js'
-import { __meta, type UnitKey } from './meta.js'
+import { meta, type UnitKey } from './meta.js'
 
 export interface Context {
   has(unit: Unit): boolean
@@ -42,14 +42,14 @@ export function createContext(): Context {
 
   return {
     has(unit) {
-      return context.has(unit[__meta].identity)
+      return context.has(unit[meta].identity)
     },
     get<T>(unit: Unit) {
-      return context.get(unit[__meta].identity) as T | undefined
+      return context.get(unit[meta].identity) as T | undefined
     },
 
     isUpToDate(unit) {
-      const deps = dynamicDeps.get(unit[__meta].identity)
+      const deps = dynamicDeps.get(unit[meta].identity)
       if (!deps) return true
 
       for (const [token, [, version]] of deps) {
@@ -59,7 +59,7 @@ export function createContext(): Context {
       return true
     },
     createScope<T>(unit: Unit<T>) {
-      const id = unit[__meta].identity
+      const id = unit[meta].identity
       const deps = new Map<symbol, [number, symbol]>()
 
       if (resolving.has(id))
@@ -86,7 +86,7 @@ export function createContext(): Context {
         },
 
         addDependency(dep) {
-          const depId = dep[__meta].identity
+          const depId = dep[meta].identity
           const version = versions.get(depId)
           if (version) deps.set(depId, version)
 
@@ -94,7 +94,7 @@ export function createContext(): Context {
             if (!deps.has(token)) deps.set(token, state)
         },
         save(v: T) {
-          if (unit[__meta].bind) {
+          if (unit[meta].bind) {
             const parent = stack.at(-2)
             if (parent) {
               const version = versions.get(id)

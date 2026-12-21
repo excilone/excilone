@@ -1,5 +1,7 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
+import { MissingBindingError } from '../src/errors.js'
 import {
+  createSyncContainer,
   createSyncTask,
   createTask,
   createToken,
@@ -7,6 +9,52 @@ import {
   resolveSync,
   withBindings,
 } from '../src/index.js'
+
+describe('Token defaults', () => {
+  it('widens the result without changing the original token or its binding type', () => {
+    const NumberToken = createToken<number>()
+    const OptionalNumber = NumberToken.default('guest' as const)
+    const value = resolveSync(OptionalNumber)
+
+    expectTypeOf(value).toEqualTypeOf<number | 'guest'>()
+    expectTypeOf(OptionalNumber.bind).parameter(0).toEqualTypeOf<number>()
+    expect(value).toBe('guest')
+    expect(() => resolveSync(NumberToken)).toThrow(MissingBindingError)
+    expect(resolveSync(NumberToken, { bindings: [OptionalNumber.bind(10)] })).toBe(10)
+    expect(resolveSync(OptionalNumber, { bindings: [NumberToken.bind(12)] })).toBe(12)
+    expect(resolveSync(OptionalNumber.default(false))).toBe(false)
+  })
+
+  it('distinguishes a binding to undefined from an absent binding', () => {
+    const Value = createToken<number | undefined>()
+    const withDefault = Value.default(42)
+    const container = createSyncContainer({ bindings: [Value.bind(undefined)] })
+
+    expect(container.get(withDefault)).toBeUndefined()
+    expect(resolveSync(Value.default(undefined))).toBeUndefined()
+  })
+
+  it('caches a default independently from an override, even with the same value', () => {
+    const Value = createToken<object>()
+    const shared = {}
+    const factory = vi.fn(({ value }: { value: object }) => ({ value }))
+    const Read = createSyncTask({ using: { value: Value.default(shared) }, factory })
+    const Root = createSyncTask({
+      using: {
+        first: Read,
+        branch: withBindings(Read, [Value.bind(shared)]),
+        last: Read,
+      },
+      factory: ({ first, branch, last }) => ({ first, branch, last }),
+    })
+
+    const { first, branch, last } = resolveSync(Root)
+    expect(first).toBe(last)
+    expect(first).not.toBe(branch)
+    expect(first.value).toBe(branch.value)
+    expect(factory).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('Token bindings', () => {
   it('injects the nearest binding and reuses the ancestor result after a shadow', () => {

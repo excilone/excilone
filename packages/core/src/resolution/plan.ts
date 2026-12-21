@@ -1,9 +1,8 @@
 import { CycleError } from '../errors.js'
-import type { Token } from '../units/bindings.js'
-import { definition } from '../units/definition.js'
+import { definition, type TokenDefinition } from '../units/definition.js'
 import type { Unit } from '../units/unit.js'
 
-const planned = new WeakMap<Unit, readonly Token<unknown>[]>()
+const planned = new WeakMap<Unit, readonly TokenDefinition[]>()
 
 export function requiredTokens(unit: Unit, visiting = new Set<Unit>()) {
   const existing = planned.get(unit)
@@ -15,14 +14,14 @@ export function requiredTokens(unit: Unit, visiting = new Set<Unit>()) {
 
   visiting.add(unit)
   const current = unit[definition]
-  const tokens = new Set<Token<unknown>>()
+  const tokens = new Set<TokenDefinition>()
   switch (current.kind) {
     case 'token':
-      tokens.add(unit as Token<unknown>)
+      tokens.add(current)
       break
     case 'scope':
       for (const token of requiredTokens(current.unit, visiting)) {
-        if (!current.bindings.has(token)) tokens.add(token)
+        if (!current.bindings.has(token.identity)) tokens.add(token)
       }
       break
     case 'task':

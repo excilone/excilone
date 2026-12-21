@@ -1,4 +1,10 @@
-import { definition } from './definition.js'
+import {
+  type ErrorCallback,
+  type ErrorClass,
+  type ErrorRegistration,
+  registerErrorHandler,
+} from '../resolution/error-handlers.js'
+import { definition, type TaskDefinition } from './definition.js'
 import type { Unit, UnitKey } from './unit.js'
 
 export type Dependencies = Readonly<Record<UnitKey, Unit>>
@@ -17,32 +23,42 @@ export type TaskFactory<T, S extends boolean, D extends Dependencies> = (
   values: ResolvedDependencies<D, S>
 ) => T
 
+type TaskResult<T, S extends boolean> = S extends true ? T : Awaited<T>
+
+export interface Task<T = unknown, S extends boolean = boolean> extends Unit<T, S> {
+  onError<E extends Error, V>(
+    type: ErrorClass<E>,
+    callback: ErrorCallback<E, V>
+  ): Task<T | TaskResult<V, S>, S>
+  onError<V>(callback: ErrorCallback<unknown, V>): Task<T | TaskResult<V, S>, S>
+}
+
 interface TaskOptions<T, S extends boolean, D extends Dependencies> {
   using: D
   factory: TaskFactory<T, S, D>
 }
 
-export function createTask<T>(factory: () => T, tag?: string): Unit<Awaited<T>, false>
+export function createTask<T>(factory: () => T, tag?: string): Task<Awaited<T>, false>
 export function createTask<T, D extends Dependencies>(
   options: TaskOptions<T, false, D>,
   tag?: string
-): Unit<Awaited<T>, false>
+): Task<Awaited<T>, false>
 export function createTask<T, D extends Dependencies>(
   payload: TaskOptions<T, false, D> | (() => T),
   tag?: string
-): Unit<Awaited<T>, false> {
+): Task<Awaited<T>, false> {
   return createTaskUnit(payload, false, tag)
 }
 
-export function createSyncTask<T>(factory: () => T, tag?: string): Unit<T, true>
+export function createSyncTask<T>(factory: () => T, tag?: string): Task<T, true>
 export function createSyncTask<T, D extends Dependencies>(
   options: TaskOptions<T, true, D>,
   tag?: string
-): Unit<T, true>
+): Task<T, true>
 export function createSyncTask<T, D extends Dependencies>(
   payload: TaskOptions<T, true, D> | (() => T),
   tag?: string
-): Unit<T, true> {
+): Task<T, true> {
   return createTaskUnit(payload, true, tag)
 }
 
@@ -50,20 +66,31 @@ function createTaskUnit<T, S extends boolean, D extends Dependencies>(
   payload: TaskOptions<T, S, D> | (() => T),
   sync: S,
   tag: string | undefined
-): Unit<S extends true ? T : Awaited<T>, S> {
+): Task<TaskResult<T, S>, S> {
   const using = typeof payload === 'function' ? {} : payload.using
   const factory = typeof payload === 'function' ? payload : payload.factory
 
-  return Object.freeze({
-    [definition]: Object.freeze({
-      kind: 'task',
-      label: tag ?? 'Task',
-      sync,
-      dependencies: Reflect.ownKeys(using).map(
-        (key) => [key, (using as Dependencies)[key]] as const
-      ),
-      factory: (values: Record<UnitKey, unknown>) =>
-        factory(values as ResolvedDependencies<D, S>),
-    }),
+  return defineTask({
+    kind: 'task',
+    label: tag ?? 'Task',
+    sync,
+    dependencies: Reflect.ownKeys(using).map(
+      (key) => [key, (using as Dependencies)[key]] as const
+    ),
+    factory: (values) => factory(values as ResolvedDependencies<D, S>),
+  })
+}
+
+function defineTask<T, S extends boolean>(
+  task: TaskDefinition & { sync: S }
+): Task<T, S> {
+  return Object.freeze<Task<T, S>>({
+    [definition]: Object.freeze(task),
+    onError<E extends Error, V>(...registration: ErrorRegistration<E, V>) {
+      return defineTask<T | TaskResult<V, S>, S>({
+        ...task,
+        errorHandlers: registerErrorHandler(task.errorHandlers, registration),
+      })
+    },
   })
 }

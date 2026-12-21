@@ -40,6 +40,27 @@ when the value is identical, and returning to a parent scope reuses its entry.
 container resolved the graph. If a sync task or a token supplies a promise as
 its value, that promise remains intact when injected into a factory.
 
+## Container bindings
+
+Set shared inputs once when creating a container, then pass request-specific
+inputs to `get()`:
+
+```ts
+const container = createContainer({
+  bindings: [DatabaseToken.bind(database)],
+})
+
+const profile = await container.get(Profile, {
+  bindings: [RequestToken.bind(request)],
+})
+```
+
+Bindings from `withBindings` override resolution bindings, which in turn
+override the container's bindings. Every call to `get()` has its own cache;
+concurrent calls can share a database client without sharing task results.
+The application owns any resources it binds to a container.
+`createSyncContainer` accepts the same options.
+
 ## License
 
 See [LICENSE](/LICENSE).

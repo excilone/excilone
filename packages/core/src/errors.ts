@@ -13,10 +13,10 @@ export class CycleError extends ExciloneError {
   }
 }
 
-export class DuplicateDependencyError extends ExciloneError {
-  constructor(unitKey: string, dependencyKey: string) {
-    super(`Duplicate dependency name "${dependencyKey}" detected in unit "${unitKey}"`)
-    this.name = 'DuplicateDependencyError'
+export class DuplicateBindingError extends ExciloneError {
+  constructor(tokenKey: string) {
+    super(`Multiple bindings for token "${tokenKey}" in the same scope`)
+    this.name = 'DuplicateBindingError'
   }
 }
 

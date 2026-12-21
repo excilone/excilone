@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import {
   CycleError,
-  DuplicateDependencyError,
+  DuplicateBindingError,
   ExecutionError,
   MissingBindingError,
 } from '../src/errors.js'
@@ -12,120 +12,61 @@ import {
   resolve,
   resolveSync,
 } from '../src/index.js'
+import { definition } from '../src/units/definition.js'
+import type { Unit, UnitKey } from '../src/units/unit.js'
 
-describe('Error handling', () => {
-  it('should propagate errors from factory functions', () => {
-    const FailingTask = createSyncTask(() => {
-      throw new Error('Factory error')
-    })
+it('wraps factory throws and rejections with the failing task and original cause', async () => {
+  const error = new Error('failed')
+  const sync = createSyncTask(() => {
+    throw error
+  }, 'sync')
+  const asyncTask = createTask(() => Promise.reject(error), 'async')
 
-    const DependentTask = createTask({
-      using: [FailingTask.as('failing')],
-      factory: (deps) => deps.failing + 1,
-    })
-
-    return expect(resolve(DependentTask)).rejects.toThrow(ExecutionError)
-  })
-
-  it('should detect duplicate dependency names and throw an error', () => {
-    const Task1 = createSyncTask(() => 10)
-
-    const Task2 = createSyncTask(() => 20)
-
-    const MainTask = createSyncTask({
-      using: [Task1.as('sharedDep'), Task2.as('sharedDep')],
-      factory: (deps) => deps.sharedDep + 5,
-    })
-
-    expect(() => resolveSync(MainTask)).toThrow(DuplicateDependencyError)
+  await expect(resolve(sync)).rejects.toBeInstanceOf(ExecutionError)
+  await expect(resolve(asyncTask)).rejects.toMatchObject({
+    cause: error,
+    message: /async/,
   })
 })
 
-describe('Circular dependencies', () => {
-  it('should detect circular dependencies and throw an error', async () => {
-    const TaskA = createTask(() => 52)
-
-    const TaskB = createTask({
-      using: [TaskA.as('taskA')],
-      factory: (deps) => deps.taskA + 1,
-    })
-
-    // Introducing circular dependency
-    TaskA.using.push(TaskB as never)
-
-    await expect(resolve(TaskA)).rejects.toThrow(CycleError)
+it('removes failed async runs so later consumers in the same resolution can retry', async () => {
+  const factory = vi
+    .fn<() => Promise<number>>()
+    .mockRejectedValueOnce(new Error('first attempt'))
+    .mockResolvedValueOnce(7)
+  const Task = createTask(factory)
+  const Catch = createSyncTask({
+    using: { pending: Task },
+    factory: ({ pending }) => pending.catch(() => 0),
   })
-
-  it('should detect indirect circular dependencies and throw an error', async () => {
-    const TaskX = createTask(() => 'X')
-
-    const TaskY = createTask({
-      using: [TaskX.as('taskX')],
-      factory: (deps) => `${deps.taskX}Y`,
-    })
-
-    const TaskZ = createTask({
-      using: [TaskY.as('taskY')],
-      factory: (deps) => `${deps.taskY}Z`,
-    })
-
-    // Introducing indirect circular dependency
-    TaskX.using.push(TaskZ as never)
-
-    await expect(resolve(TaskX)).rejects.toThrow(CycleError)
+  const Wait = createTask({ using: { caught: Catch }, factory: ({ caught }) => caught })
+  const Root = createTask({
+    using: { wait: Wait, retry: Task },
+    factory: ({ wait, retry }) => [wait, retry],
   })
-
-  it('should handle self-referencing tasks and throw an error', async () => {
-    const SelfRefTask = createTask(() => 'Self')
-
-    // Introducing self-reference
-    SelfRefTask.using.push(SelfRefTask as never)
-
-    await expect(resolve(SelfRefTask)).rejects.toThrow(CycleError)
-  })
+  await expect(resolve(Root)).resolves.toEqual([0, 7])
+  expect(factory).toHaveBeenCalledTimes(2)
 })
 
-describe('Token binding errors', () => {
-  it('should throw an error when a required token is not bound', async () => {
-    const Token = createToken<number>()
+it('reports a missing token and rejects duplicate bindings in a scope', async () => {
+  const Token = createToken<number>('number')
+  const Task = createTask({ using: { value: Token }, factory: ({ value }) => value })
+  await expect(resolve(Task)).rejects.toBeInstanceOf(MissingBindingError)
+  await expect(
+    resolve(Task, { bindings: [Token.bind(1), Token.bind(1)] })
+  ).rejects.toBeInstanceOf(DuplicateBindingError)
+})
 
-    const MainTask = createTask({
-      using: [Token.as('requiredToken')],
-      factory: (deps) => deps.requiredToken * 2,
-    })
+it('detects cycles in the internal graph before running factories', () => {
+  const dependencies: Array<readonly [UnitKey, Unit]> = []
+  const factory = vi.fn()
+  const malformedTask: Unit<unknown, true> = {
+    [definition]: { kind: 'task', label: 'cycle', sync: true, dependencies, factory },
+  }
+  const Child = createSyncTask({ using: { malformedTask }, factory }, 'child')
+  dependencies.push(['child', Child])
 
-    await expect(resolve(MainTask)).rejects.toThrow(MissingBindingError)
-  })
-
-  it('should throw an error when a token is bound dynamically but required statically', async () => {
-    const DynamicToken = createToken<string>()
-
-    const DynamicBindingTask = createTask({
-      using: [DynamicToken.bind('dynamicValue').as('dynamicToken')],
-      factory: (deps) => deps.dynamicToken,
-    })
-
-    const MainTask = createTask({
-      using: [DynamicBindingTask, DynamicToken.as('dynamicToken')],
-      factory: (deps) => deps.dynamicToken.toUpperCase(),
-    })
-
-    await expect(resolve(MainTask)).rejects.toThrow(MissingBindingError)
-  })
-
-  it('should throw an error when a binding is not in the correct scope', async () => {
-    const FlagToken = createToken<boolean>().as('flagToken')
-
-    const DependentTask = createTask({
-      using: [FlagToken],
-      factory: (deps) => (deps.flagToken ? 'ON' : 'OFF'),
-    }).as('dependentTask')
-
-    const MainTask = createTask({
-      using: [DependentTask, FlagToken.bind(true)],
-      factory: (deps) => deps.dependentTask,
-    })
-
-    await expect(resolve(MainTask)).rejects.toThrow(MissingBindingError)
-  })
+  expect(() => resolveSync(malformedTask)).toThrow(CycleError)
+  expect(() => resolveSync(malformedTask)).toThrow(/cycle -> child -> cycle/)
+  expect(factory).not.toHaveBeenCalled()
 })

@@ -1,3 +1,4 @@
+import type { ErrorHandlers } from '../resolution/error-handlers.js'
 import type { InstalledBinding } from './bindings.js'
 import type { Unit, UnitKey } from './unit.js'
 
@@ -9,6 +10,7 @@ export interface TaskDefinition {
   readonly sync: boolean
   readonly dependencies: readonly (readonly [UnitKey, Unit])[]
   readonly factory: (values: Record<UnitKey, unknown>) => unknown
+  readonly errorHandlers?: ErrorHandlers
 }
 
 export interface TokenDefinition {

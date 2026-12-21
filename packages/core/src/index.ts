@@ -9,6 +9,11 @@ export {
 } from './container.js'
 export type { Binding, Token } from './units/bindings.js'
 export { createToken, withBindings } from './units/bindings.js'
-export type { Dependencies, ResolvedDependencies, TaskFactory } from './units/task.js'
+export type {
+  Dependencies,
+  ResolvedDependencies,
+  Task,
+  TaskFactory,
+} from './units/task.js'
 export { createSyncTask, createTask } from './units/task.js'
 export type { Unit, UnitKey } from './units/unit.js'

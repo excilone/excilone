@@ -1,9 +1,11 @@
-import type { Token } from '../units/bindings.js'
+import { MissingBindingError } from '../errors.js'
 import { definition, type TaskDefinition } from '../units/definition.js'
 import type { Unit, UnitKey } from '../units/unit.js'
 import { executeAsync, executeSync } from './execute.js'
 import { requiredTokens } from './plan.js'
-import { lookupBinding, type Scope } from './scope.js'
+import { findBinding, type Scope } from './scope.js'
+
+const missingBinding = Symbol()
 
 interface CacheNode {
   children: Map<symbol, CacheNode>
@@ -28,7 +30,7 @@ export function resolveUnit<T, S extends boolean>(
       cache.set(task, node)
     }
     for (const token of requiredTokens(task)) {
-      const { identity } = lookupBinding(scope, token)
+      const identity = findBinding(scope, token)?.identity ?? missingBinding
       let child: CacheNode | undefined = node.children.get(identity)
       if (!child) {
         child = cacheNode()
@@ -42,8 +44,11 @@ export function resolveUnit<T, S extends boolean>(
   function evaluate(unit: Unit, scope: Scope): unknown {
     const current = unit[definition]
     switch (current.kind) {
-      case 'token':
-        return lookupBinding(scope, unit as Token<unknown>).value
+      case 'token': {
+        const binding = findBinding(scope, current)
+        if (!binding) throw new MissingBindingError(current.label)
+        return binding.value
+      }
       case 'scope':
         return evaluate(current.unit, { bindings: current.bindings, parent: scope })
       case 'task': {

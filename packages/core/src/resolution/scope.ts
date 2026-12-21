@@ -1,16 +1,18 @@
-import { MissingBindingError } from '../errors.js'
-import type { InstalledBinding, Token } from '../units/bindings.js'
-import { definition } from '../units/definition.js'
+import type { InstalledBinding } from '../units/bindings.js'
+import type { TokenDefinition } from '../units/definition.js'
 
 export interface Scope {
-  readonly bindings: ReadonlyMap<Token<unknown>, InstalledBinding>
+  readonly bindings: ReadonlyMap<symbol, InstalledBinding>
   readonly parent?: Scope
 }
 
-export function lookupBinding(scope: Scope, token: Token<unknown>): InstalledBinding {
+export function findBinding(
+  scope: Scope,
+  token: TokenDefinition
+): InstalledBinding | undefined {
   for (let current: Scope | undefined = scope; current; current = current.parent) {
-    const binding = current.bindings.get(token)
+    const binding = current.bindings.get(token.identity)
     if (binding) return binding
   }
-  throw new MissingBindingError(token[definition].label)
+  return token.fallback
 }

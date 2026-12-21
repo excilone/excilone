@@ -1,6 +1,15 @@
+import {
+  type ErrorCallback,
+  type ErrorClass,
+  type ErrorHandlers,
+  type ErrorRegistration,
+  recover,
+  registerErrorHandler,
+} from './resolution/error-handlers.js'
 import { resolveUnit } from './resolution/resolver.js'
 import type { Scope } from './resolution/scope.js'
 import { type Binding, installBindings } from './units/bindings.js'
+import { definition } from './units/definition.js'
 import type { Unit } from './units/unit.js'
 
 export interface ResolutionOptions {
@@ -11,37 +20,30 @@ export interface ContainerOptions {
   readonly bindings?: readonly Binding[]
 }
 
-type ResolutionResult<T, S extends boolean, USync extends boolean> = S extends true
+type ResolutionResult<T, S extends boolean, USync extends boolean, F> = S extends true
   ? USync extends true
-    ? T
-    : Promise<T>
-  : Promise<Awaited<T>>
+    ? T | F
+    : Promise<T | Awaited<F>>
+  : Promise<Awaited<T | F>>
 
-export interface Container<S extends boolean = false> {
+export interface Container<S extends boolean = false, F = never> {
   get<T, USync extends boolean>(
     unit: Unit<T, USync>,
     options?: ResolutionOptions
-  ): ResolutionResult<T, S, USync>
+  ): ResolutionResult<T, S, USync, F>
+  onError<E extends Error, V>(
+    type: ErrorClass<E>,
+    callback: ErrorCallback<E, V>
+  ): Container<S, F | V>
+  onError<V>(callback: ErrorCallback<unknown, V>): Container<S, F | V>
 }
 
 export function createContainer(options?: ContainerOptions): Container {
-  const getValue = createGetter(options)
-  return {
-    get<T, USync extends boolean>(
-      unit: Unit<T, USync>,
-      options?: ResolutionOptions
-    ): Promise<Awaited<T>> {
-      try {
-        return Promise.resolve<T>(getValue(unit, options))
-      } catch (error) {
-        return Promise.reject(error)
-      }
-    },
-  }
+  return defineContainer(false, createGetter(options))
 }
 
 export function createSyncContainer(options?: ContainerOptions): Container<true> {
-  return { get: createGetter(options) }
+  return defineContainer(true, createGetter(options))
 }
 
 export function resolve<T>(
@@ -54,8 +56,49 @@ export function resolve<T>(
 export function resolveSync<T, S extends boolean>(
   unit: Unit<T, S>,
   options?: ResolutionOptions
-): S extends true ? T : Promise<T> {
+): ResolutionResult<T, true, S, never> {
   return createSyncContainer().get(unit, options)
+}
+
+function defineContainer<S extends boolean, F = never>(
+  sync: S,
+  getValue: ReturnType<typeof createGetter>,
+  errorHandlers?: ErrorHandlers
+): Container<S, F> {
+  function getResult(unit: Unit, options?: ResolutionOptions): unknown {
+    if (sync && (!errorHandlers || unit[definition].sync)) {
+      try {
+        return getValue(unit, options)
+      } catch (error) {
+        if (errorHandlers) return recover(errorHandlers, error)
+        throw error
+      }
+    }
+
+    return getAsync(unit, options)
+  }
+
+  async function getAsync(unit: Unit, options?: ResolutionOptions): Promise<unknown> {
+    try {
+      return await getValue(unit, options)
+    } catch (error) {
+      if (errorHandlers) return recover(errorHandlers, error)
+      throw error
+    }
+  }
+
+  return {
+    get<T, USync extends boolean>(unit: Unit<T, USync>, options?: ResolutionOptions) {
+      return getResult(unit, options) as ResolutionResult<T, S, USync, F>
+    },
+    onError<E extends Error, V>(...registration: ErrorRegistration<E, V>) {
+      return defineContainer<S, F | V>(
+        sync,
+        getValue,
+        registerErrorHandler(errorHandlers, registration)
+      )
+    },
+  }
 }
 
 function createGetter(options?: ContainerOptions) {

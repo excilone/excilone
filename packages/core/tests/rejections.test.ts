@@ -6,6 +6,7 @@ import {
   MissingBindingError,
 } from '../src/errors.js'
 import {
+  as,
   createSyncTask,
   createTask,
   createToken,
@@ -20,7 +21,7 @@ describe('Error handling', () => {
     })
 
     const DependentTask = createTask({
-      using: [FailingTask.as('failing')],
+      using: [as(FailingTask, 'failing')],
       factory: (deps) => deps.failing + 1,
     })
 
@@ -33,7 +34,7 @@ describe('Error handling', () => {
     const Task2 = createSyncTask(() => 20)
 
     const MainTask = createSyncTask({
-      using: [Task1.as('sharedDep'), Task2.as('sharedDep')],
+      using: [as(Task1, 'sharedDep'), as(Task2, 'sharedDep')],
       factory: (deps) => deps.sharedDep + 5,
     })
 
@@ -46,7 +47,7 @@ describe('Circular dependencies', () => {
     const TaskA = createTask(() => 52)
 
     const TaskB = createTask({
-      using: [TaskA.as('taskA')],
+      using: [as(TaskA, 'taskA')],
       factory: (deps) => deps.taskA + 1,
     })
 
@@ -90,7 +91,7 @@ describe('Token binding errors', () => {
     const Token = createToken<number>()
 
     const MainTask = createTask({
-      using: [Token.as('requiredToken')],
+      using: [as(Token, 'requiredToken')],
       factory: (deps) => deps.requiredToken * 2,
     })
 
@@ -101,12 +102,12 @@ describe('Token binding errors', () => {
     const DynamicToken = createToken<string>()
 
     const DynamicBindingTask = createTask({
-      using: [DynamicToken.bind('dynamicValue').as('dynamicToken')],
+      using: [as(DynamicToken.bind('dynamicValue'), 'dynamicToken')],
       factory: (deps) => deps.dynamicToken,
     })
 
     const MainTask = createTask({
-      using: [DynamicBindingTask, DynamicToken.as('dynamicToken')],
+      using: [DynamicBindingTask, as(DynamicToken, 'dynamicToken')],
       factory: (deps) => deps.dynamicToken.toUpperCase(),
     })
 
@@ -114,12 +115,15 @@ describe('Token binding errors', () => {
   })
 
   it('should throw an error when a binding is not in the correct scope', async () => {
-    const FlagToken = createToken<boolean>().as('flagToken')
+    const FlagToken = as(createToken<boolean>(), 'flagToken')
 
-    const DependentTask = createTask({
-      using: [FlagToken],
-      factory: (deps) => (deps.flagToken ? 'ON' : 'OFF'),
-    }).as('dependentTask')
+    const DependentTask = as(
+      createTask({
+        using: [FlagToken],
+        factory: (deps) => (deps.flagToken ? 'ON' : 'OFF'),
+      }),
+      'dependentTask'
+    )
 
     const MainTask = createTask({
       using: [DependentTask, FlagToken.bind(true)],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createSyncTask, createTask, resolve, resolveSync } from '../src/index.js'
+import { as, createSyncTask, createTask, resolve, resolveSync } from '../src/index.js'
 
 describe('Basic tasks', () => {
   it('should resolve single task', () => {
@@ -9,10 +9,10 @@ describe('Basic tasks', () => {
   })
 
   it('should resolve task with dependency', () => {
-    const NameTask = createSyncTask(() => 'Alice').as('name')
+    const NameTask = createSyncTask(() => 'Alice')
 
     const GreetingTask = createSyncTask({
-      using: [NameTask],
+      using: [as(NameTask, 'name')],
       factory: (deps) => `Hello, ${deps.name}!`,
     })
 
@@ -27,7 +27,7 @@ describe('Basic tasks', () => {
     const age = Symbol('age')
 
     const HumanTask = createSyncTask({
-      using: [NameTask.as(name), AgeTask.as(age)],
+      using: [as(NameTask, name), as(AgeTask, age)],
       factory: (deps) => {
         const n = deps[name]
         const a = deps[age]
@@ -40,17 +40,17 @@ describe('Basic tasks', () => {
   })
 
   it('should resolve nested dependencies', () => {
-    const FirstNameTask = createSyncTask(() => 'John').as('firstName')
+    const FirstNameTask = createSyncTask(() => 'John')
 
-    const LastNameTask = createSyncTask(() => 'Doe').as('lastName')
+    const LastNameTask = createSyncTask(() => 'Doe')
 
     const FullNameTask = createSyncTask({
-      using: [FirstNameTask, LastNameTask],
+      using: [as(FirstNameTask, 'firstName'), as(LastNameTask, 'lastName')],
       factory: (deps) => `${deps.firstName} ${deps.lastName}`,
-    }).as('fullName')
+    })
 
     const GreetingTask = createSyncTask({
-      using: [FullNameTask],
+      using: [as(FullNameTask, 'fullName')],
       factory: (deps) => `Hello, ${deps.fullName}!`,
     })
 
@@ -60,23 +60,29 @@ describe('Basic tasks', () => {
   it('should execute factory functions only once per task', () => {
     let callCount = 0
 
-    const CounterTask = createSyncTask(() => {
-      callCount++
-      return 42
-    }).as('counter')
+    const CounterTask = as(
+      createSyncTask(() => {
+        callCount++
+        return 42
+      }),
+      'counter'
+    )
 
     const FirstDependentTask = createSyncTask({
       using: [CounterTask],
       factory: (deps) => deps.counter + 1,
-    }).as('firstDependent')
+    })
 
     const SecondDependentTask = createSyncTask({
       using: [CounterTask],
       factory: (deps) => deps.counter + 2,
-    }).as('secondDependent')
+    })
 
     const MainTask = createSyncTask({
-      using: [FirstDependentTask, SecondDependentTask],
+      using: [
+        as(FirstDependentTask, 'firstDependent'),
+        as(SecondDependentTask, 'secondDependent'),
+      ],
       factory: (deps) => deps.firstDependent + deps.secondDependent,
     })
 
@@ -89,7 +95,7 @@ describe('Task naming', () => {
   it('should allow renaming tasks using as()', () => {
     const OriginalTask = createSyncTask(() => 100)
 
-    const RenamedTask = OriginalTask.as('renamed')
+    const RenamedTask = as(OriginalTask, 'renamed')
 
     const DependentTask = createSyncTask({
       using: [RenamedTask],
@@ -102,10 +108,10 @@ describe('Task naming', () => {
 
 describe('Asynchronous factories', () => {
   it('should handle asynchronous factory functions', () => {
-    const AsyncTask = createTask(() => Promise.resolve(7)).as('asyncValue')
+    const AsyncTask = createTask(() => Promise.resolve(7))
 
     const DependentTask = createTask({
-      using: [AsyncTask],
+      using: [as(AsyncTask, 'asyncValue')],
       factory: (deps) => deps.asyncValue * 3,
     })
 
@@ -116,10 +122,10 @@ describe('Asynchronous factories', () => {
     const SyncTask = createSyncTask({
       using: [],
       factory: () => Promise.resolve(10),
-    }).as('taskA')
+    })
 
     const AsyncTask = createTask({
-      using: [SyncTask],
+      using: [as(SyncTask, 'taskA')],
       factory: (deps) => deps.taskA.then((value) => value * 2),
     })
 
@@ -127,10 +133,10 @@ describe('Asynchronous factories', () => {
   })
 
   it('should allow using async tasks in sync tasks but keep them as promises', () => {
-    const AsyncTask = createTask(() => 5).as('asyncValue')
+    const AsyncTask = createTask(() => 5)
 
     const SyncTask = createSyncTask({
-      using: [AsyncTask],
+      using: [as(AsyncTask, 'asyncValue')],
       factory: (deps) => deps.asyncValue.then((value) => value * 4),
     })
 

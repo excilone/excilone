@@ -1,50 +1,22 @@
-import { DuplicateDependencyError, ExciloneError, ExecutionError } from '../errors.js'
-import type { Unit } from '../types.js'
+import { ExciloneError, ExecutionError } from '../errors.js'
+import {
+  type Unit,
+  type UnitGenerator,
+  UnitId,
+  UnitOptions,
+  UnitResolve,
+} from '../protocol.js'
 import type { Context } from './context.js'
-import { meta, type UnitKey } from './meta.js'
 
-export interface Resolve<T> {
-  unit: Unit<T>
-  values: Record<UnitKey, unknown>
-}
-
-export function* getValue<T>(
-  unit: Unit<T>,
-  context: Context
-): Generator<Resolve<T>, T, T> {
-  if (context.has(unit) && context.isUpToDate(unit) && !unit[meta].bind)
+export function* getValue<T>(unit: Unit<T>, context: Context): UnitGenerator<T> {
+  if (context.has(unit) && context.isUpToDate(unit) && unit[UnitOptions].force !== true)
     return context.get(unit) as T
 
   try {
-    return yield* resolveValue(unit, context)
+    using scope = context.createScope(unit, context)
+    return yield* unit[UnitResolve](scope)
   } catch (error) {
     if (error instanceof ExciloneError) throw error
-    throw new ExecutionError(unit[meta].identity.toString(), error)
+    throw new ExecutionError(unit[UnitId].toString(), error)
   }
-}
-
-function* resolveValue<T>(unit: Unit<T>, context: Context): Generator<Resolve<T>, T, T> {
-  using scope = context.createScope(unit)
-
-  for (const dep of unit.using as readonly Unit[]) {
-    if (dep[meta].key !== null && dep[meta].key in scope.values)
-      throw new DuplicateDependencyError(
-        unit[meta].identity.toString(),
-        dep[meta].key.toString()
-      )
-
-    const value = yield* getValue(dep as Unit<T>, context)
-    if (dep[meta].key !== null) scope.values[dep[meta].key] = value
-
-    scope.addDependency(dep)
-  }
-
-  const value = yield execute(unit, scope.values)
-  scope.save(value)
-
-  return value
-}
-
-function execute<T>(unit: Unit<T>, values: Record<symbol, unknown>): Resolve<T> {
-  return { unit, values }
 }

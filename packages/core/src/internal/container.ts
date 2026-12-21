@@ -1,7 +1,12 @@
-import type { Container, Unit } from '../types.js'
+import type { Unit, UnitExecutor, UnitGenerator } from '../protocol.js'
 import { createContext } from './context.js'
-import { meta } from './meta.js'
-import { getValue, type Resolve } from './resolver.js'
+import { getValue } from './resolver.js'
+
+export interface Container<S extends boolean> {
+  get<T, USync extends boolean>(
+    unit: Unit<T, USync>
+  ): S extends true ? (USync extends true ? T : Promise<T>) : Promise<T>
+}
 
 export function createContainer(sync: false): Container<false>
 export function createContainer(sync: true): Container<true>
@@ -17,7 +22,7 @@ export function createContainer(sync: boolean): Container<boolean> {
             ? T
             : Promise<T>
 
-        return execute(generator, generator.next())
+        return execute(generator, generator.next()) as USync extends true ? T : Promise<T>
       } catch (error) {
         if (sync) throw error
         return Promise.reject(error) as USync extends true ? T : Promise<T>
@@ -26,33 +31,30 @@ export function createContainer(sync: boolean): Container<boolean> {
   }
 }
 
-async function execute<T, G extends Generator<Resolve<T>, T, T>>(
-  generator: G,
-  result: IteratorResult<Resolve<T>>
+async function execute<T>(
+  generator: UnitGenerator<T>,
+  result: IteratorResult<UnitExecutor<T>>
 ): Promise<T> {
   if (result.done) return result.value
   try {
-    const { unit, values } = result.value
-    const value = unit.factory(values)
+    const value = result.value.sync ? result.value() : await result.value()
 
-    return execute(generator, generator.next(unit[meta].sync ? value : await value))
+    return execute(generator, generator.next(value)) as T
   } catch (error) {
-    return execute(generator, generator.throw(error))
+    return execute(generator, generator.throw(error)) as T
   }
 }
 
-function executeSync<T, G extends Generator<Resolve<T>, T, T | Promise<T>>>(
-  generator: G,
-  result: IteratorResult<Resolve<T>>
+function executeSync<T>(
+  generator: UnitGenerator<T>,
+  result: IteratorResult<UnitExecutor<T>>
 ): T {
   if (result.done) return result.value
   try {
-    const { unit, values } = result.value
-    const value = unit[meta].sync
-      ? unit.factory(values)
-      : Promise.resolve(unit.factory(values))
-    return executeSync(generator, generator.next(value))
+    const fn = result.value
+    const value = fn.sync ? fn() : Promise.resolve(fn())
+    return executeSync(generator, generator.next(value)) as T
   } catch (error) {
-    return executeSync(generator, generator.throw(error))
+    return executeSync(generator, generator.throw(error)) as T
   }
 }

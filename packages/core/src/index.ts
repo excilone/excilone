@@ -1,56 +1,69 @@
-import { createContainer as createContainerInternal } from './internal/container.js'
-import { createToken as createTokenInternl } from './internal/token.js'
-import { createUnit } from './internal/unit.js'
-import type { Container, CoreUnit, Factory, Token, Unit } from './types.js'
+import {
+  type Container,
+  createContainer as createContainerInternal,
+} from './internal/container.js'
+import { createUnit, type Unit } from './protocol.js'
+import { resolveTask, type TaskFactory, type TaskPayload } from './resolvers/task.js'
+import { bindToken, noToken, type Token } from './resolvers/token.js'
 
 export function createTask<T>(
-  factory: Factory<T | Promise<T>, false, []>,
+  factory: TaskFactory<T | Promise<T>, false, []>,
   tag?: string
-): Unit<T, false, null, []>
+): Unit<T, false>
 export function createTask<T, D extends readonly Unit[] = []>(
-  payload: CoreUnit<T | Promise<T>, false, D>,
+  payload: TaskPayload<T | Promise<T>, false, D>,
   tag?: string
-): Unit<T, false, null, D>
+): Unit<T, false>
 export function createTask<T, D extends readonly Unit[] = []>(
-  payload: CoreUnit<T, false, D> | Factory<T, false, D>,
+  payload: TaskPayload<T | Promise<T>, false, D> | TaskFactory<T | Promise<T>, false, D>,
   tag?: string
 ) {
-  return createUnit(
-    Symbol(tag),
-    false,
-    null,
-    false,
-    typeof payload === 'function'
-      ? { using: [] as unknown as D, factory: payload }
-      : payload
-  )
+  const id = Symbol(tag)
+  const deps: readonly Unit[] = typeof payload === 'function' ? [] : payload.using
+  const factory = typeof payload === 'function' ? payload : payload.factory
+
+  return createUnit(Symbol(tag), (ctx) => resolveTask(id, deps, false, factory, ctx), {
+    sync: false,
+    force: false,
+  })
 }
 
 export function createSyncTask<T>(
-  factory: Factory<T, true, []>,
+  factory: TaskFactory<T, true, []>,
   tag?: string
-): Unit<T, true, null, []>
-export function createSyncTask<T, D extends readonly Unit[] = []>(
-  payload: CoreUnit<T, true, D>,
+): Unit<T, true>
+export function createSyncTask<T, const D extends readonly Unit[] = []>(
+  payload: TaskPayload<T, true, D>,
   tag?: string
-): Unit<T, true, null, D>
-export function createSyncTask<T, D extends readonly Unit[] = []>(
-  payload: CoreUnit<T, true, D> | Factory<T, true, D>,
+): Unit<T, true>
+export function createSyncTask<T, const D extends readonly Unit[] = []>(
+  payload: TaskPayload<T, true, D> | TaskFactory<T, true, D>,
   tag?: string
-): Unit<T, true, null, D> {
-  return createUnit(
-    Symbol(tag),
-    true,
-    null,
-    false,
-    typeof payload === 'function'
-      ? { using: [] as unknown as D, factory: payload }
-      : payload
-  )
+) {
+  const id = Symbol(tag)
+  const deps: readonly Unit[] = typeof payload === 'function' ? [] : payload.using
+  const factory = typeof payload === 'function' ? payload : payload.factory
+
+  return createUnit(Symbol(tag), (ctx) => resolveTask(id, deps, true, factory, ctx), {
+    sync: true,
+    force: false,
+  })
 }
 
-export function createToken<T>(tag?: string): Token<T, null> {
-  return createTokenInternl(Symbol(tag), null)
+export function createToken<T>(tag?: string): Token<T> {
+  const id = Symbol(tag)
+
+  return {
+    ...createUnit(id, (ctx) => noToken(id, ctx), {
+      sync: true,
+    }),
+    bind(data: T) {
+      return createUnit(id, (ctx) => bindToken(data, ctx), {
+        sync: true,
+        force: true,
+      })
+    },
+  }
 }
 
 export function createContainer(): Container<false> {
@@ -65,6 +78,8 @@ export function resolve<T>(unit: Unit<T>): Promise<T> {
   return createContainer().get(unit)
 }
 
+export { as } from './resolvers/task.js'
+
 export function resolveSync<T, S extends boolean>(
   unit: Unit<T, S>
 ): S extends true ? T : Promise<T> {
@@ -72,4 +87,4 @@ export function resolveSync<T, S extends boolean>(
 }
 
 export type { UnitKey } from './internal/meta.js'
-export type * from './types.js'
+export type * from './protocol.js'

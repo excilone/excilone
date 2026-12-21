@@ -1,9 +1,0 @@
-{
-  "compilerOptions": {
-    "rootDir": "src",
-    "outDir": "dist",
-    "skipLibCheck": true
-  },
-  "extends": "tsconfig/base.json",
-  "include": ["src/**/*.ts"]
-}

@@ -1,0 +1,51 @@
+{
+  "name": "@excilone/http",
+  "version": "0.0.0",
+  "description": "Typed Elysia routing with Excilone dependency injection.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "tsdown",
+    "types:check": "tsc -p tsconfig.test.json"
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/excilone/excilone.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@excilone/core": "workspace:^",
+    "@sinclair/typebox": "^0.34.52",
+    "elysia": "^1.4.34"
+  },
+  "devDependencies": {
+    "publint": "^0.3.18",
+    "tsconfig": "workspace:*",
+    "tsdown": "0.21.9",
+    "vitest": "^4.1.4"
+  }
+}

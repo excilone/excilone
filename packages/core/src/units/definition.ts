@@ -3,7 +3,7 @@ import type { Unit, UnitKey } from './unit.js'
 
 export const definition: unique symbol = Symbol.for('@excilone/core:definition')
 
-interface TaskDefinition {
+export interface TaskDefinition {
   readonly kind: 'task'
   readonly label: string
   readonly sync: boolean

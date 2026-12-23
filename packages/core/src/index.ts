@@ -1,6 +1,11 @@
 // biome-ignore-all lint/performance/noBarrelFile: public package entry point
 
-export type { Container, ContainerOptions, ResolutionOptions } from './container.js'
+export type {
+  Container,
+  ContainerOptions,
+  ResolutionOptions,
+  Result,
+} from './container.js'
 export {
   createContainer,
   createSyncContainer,

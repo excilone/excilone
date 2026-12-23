@@ -29,22 +29,32 @@ it('wraps factory throws and rejections with the failing task and original cause
   })
 })
 
-it('removes failed async runs so later consumers in the same resolution can retry', async () => {
+it('reuses an async rejection in the same resolution and retries in a new one', async () => {
+  const failure = new Error('first attempt')
   const factory = vi
     .fn<() => Promise<number>>()
-    .mockRejectedValueOnce(new Error('first attempt'))
+    .mockRejectedValueOnce(failure)
     .mockResolvedValueOnce(7)
   const Task = createTask(factory)
   const Catch = createSyncTask({
     using: { pending: Task },
-    factory: ({ pending }) => pending.catch(() => 0),
+    factory: ({ pending }) => pending.catch((error: unknown) => error),
   })
   const Wait = createTask({ using: { caught: Catch }, factory: ({ caught }) => caught })
-  const Root = createTask({
-    using: { wait: Wait, retry: Task },
-    factory: ({ wait, retry }) => [wait, retry],
+  const CatchAgain = createSyncTask({
+    using: { pending: Task },
+    factory: ({ pending }) => pending.catch((error: unknown) => error),
   })
-  await expect(resolve(Root)).resolves.toEqual([0, 7])
+  const Root = createTask({
+    using: { first: Wait, second: CatchAgain },
+    factory: async ({ first, second }) => [first, await second],
+  })
+  const [first, second] = await resolve(Root)
+  expect(first).toBeInstanceOf(ExecutionError)
+  expect(first).toMatchObject({ cause: failure })
+  expect(second).toBe(first)
+  expect(factory).toHaveBeenCalledTimes(1)
+  await expect(resolve(Task)).resolves.toBe(7)
   expect(factory).toHaveBeenCalledTimes(2)
 })
 

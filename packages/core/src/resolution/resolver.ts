@@ -10,7 +10,7 @@ const missingBinding = Symbol()
 
 interface CacheNode {
   children: Map<symbol, CacheNode>
-  entry?: { value: unknown }
+  entry?: { ok: true; value: unknown } | { ok: false; error: unknown }
 }
 
 function cacheNode(): CacheNode {
@@ -54,43 +54,55 @@ export function resolveUnit<T, S extends boolean>(
         return evaluate(current.unit, { bindings: current.bindings, parent: scope })
       case 'task': {
         const slot = cacheSlot(unit, scope)
-        if (slot.entry) return slot.entry.value
-
-        if (current.sync) {
-          const value = evaluateSync(current, scope)
-          slot.entry = { value }
-          return value
+        if (slot.entry) {
+          if (slot.entry.ok) return slot.entry.value
+          throw slot.entry.error
         }
 
-        const { errorHandlers } = current
-        const result = evaluateAsync(current, scope)
-        const pending = errorHandlers
-          ? result.catch((error) => recover(errorHandlers, error))
-          : result
-        slot.entry = { value: pending }
-        // The original promise still rejects for consumers, including sync factories.
-        void pending.catch(() => {
-          delete slot.entry
-        })
+        if (current.sync) {
+          try {
+            const value = evaluateSync(current, scope)
+            slot.entry = { ok: true, value }
+            return value
+          } catch (error) {
+            slot.entry = { ok: false, error }
+            throw error
+          }
+        }
+
+        const pending = evaluateAsync(current, scope)
+        slot.entry = { ok: true, value: pending }
+        // Sync consumers may ignore a dependency's promise. Keep the rejection for
+        // later consumers without reporting an unhandled rejection in that case.
+        void pending.catch(() => undefined)
         return pending
       }
     }
   }
 
   function evaluateSync(task: TaskDefinition, scope: Scope): unknown {
-    try {
-      const values: Record<UnitKey, unknown> = Object.create(null)
-      for (const [key, dependency] of task.dependencies) {
-        values[key] = evaluate(dependency, scope)
+    if (task.recovery) {
+      try {
+        return evaluate(task.recovery.source, scope)
+      } catch (error) {
+        return recover(task.recovery.handlers, error)
       }
-      return executeSync(task, values)
-    } catch (error) {
-      if (task.errorHandlers) return recover(task.errorHandlers, error)
-      throw error
     }
+    const values: Record<UnitKey, unknown> = Object.create(null)
+    for (const [key, dependency] of task.dependencies) {
+      values[key] = evaluate(dependency, scope)
+    }
+    return executeSync(task, values)
   }
 
   async function evaluateAsync(task: TaskDefinition, scope: Scope): Promise<unknown> {
+    if (task.recovery) {
+      try {
+        return await evaluate(task.recovery.source, scope)
+      } catch (error) {
+        return recover(task.recovery.handlers, error)
+      }
+    }
     const values: Record<UnitKey, unknown> = Object.create(null)
     for (const [key, dependency] of task.dependencies) {
       const value = evaluate(dependency, scope)

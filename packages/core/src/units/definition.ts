@@ -10,7 +10,10 @@ export interface TaskDefinition {
   readonly sync: boolean
   readonly dependencies: readonly (readonly [UnitKey, Unit])[]
   readonly factory: (values: Record<UnitKey, unknown>) => unknown
-  readonly errorHandlers?: ErrorHandlers
+  readonly recovery?: {
+    readonly source: Unit
+    readonly handlers: ErrorHandlers
+  }
 }
 
 export interface TokenDefinition {

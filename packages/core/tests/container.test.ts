@@ -21,12 +21,11 @@ it('uses branch bindings before resolution bindings and resolution bindings befo
     factory: ({ direct, local }) => [direct, local],
   })
 
-  expect(container.get(Root)).toEqual(['global', 'branch'])
-  expect(container.get(Root, { bindings: [Value.bind('resolution')] })).toEqual([
-    'resolution',
-    'branch',
-  ])
-  expect(container.get(Root)).toEqual(['global', 'branch'])
+  expect(container.resolve(Root).get()).toEqual(['global', 'branch'])
+  expect(container.resolve(Root, { bindings: [Value.bind('resolution')] }).get()).toEqual(
+    ['resolution', 'branch']
+  )
+  expect(container.resolve(Root).get()).toEqual(['global', 'branch'])
 })
 
 it('shares global inputs, but not task executions, between concurrent resolutions', async () => {
@@ -49,8 +48,8 @@ it('shares global inputs, but not task executions, between concurrent resolution
 
   await expect(
     Promise.all([
-      container.get(Route, { bindings: [RequestId.bind('alice')] }),
-      container.get(Route, { bindings: [RequestId.bind('bob')] }),
+      container.resolve(Route, { bindings: [RequestId.bind('alice')] }).get(),
+      container.resolve(Route, { bindings: [RequestId.bind('bob')] }).get(),
     ])
   ).resolves.toEqual([
     { user: 'alice', authorization: 'for alice' },
@@ -64,6 +63,23 @@ it('rejects duplicate globals at creation and takes a snapshot of the bindings l
   const original = [Value.bind('first')]
   const container = createContainer({ bindings: original })
   original.push(Value.bind('second'))
-  await expect(container.get(Value)).resolves.toBe('first')
+  await expect(container.resolve(Value).get()).resolves.toBe('first')
   expect(() => createContainer({ bindings: original })).toThrow(DuplicateBindingError)
+})
+
+it('defers resolution until get and uses a fresh cache on each call', async () => {
+  const factory = vi.fn(() => 42)
+  const mapper = vi.fn(() => null)
+  const result = createContainer().resolve(createTask(factory)).mapError(mapper)
+
+  expect(factory).not.toHaveBeenCalled()
+  await expect(result.get()).resolves.toBe(42)
+  await expect(result.get()).resolves.toBe(42)
+  expect(factory).toHaveBeenCalledTimes(2)
+  expect(mapper).not.toHaveBeenCalled()
+
+  const Token = createToken<number>()
+  const binding = Token.bind(1)
+  const invalid = createContainer().resolve(Token, { bindings: [binding, binding] })
+  await expect(invalid.get()).rejects.toBeInstanceOf(DuplicateBindingError)
 })

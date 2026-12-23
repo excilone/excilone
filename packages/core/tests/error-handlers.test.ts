@@ -166,6 +166,44 @@ describe('Task error handlers', () => {
     expect(handler).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    'sync',
+    'async',
+  ])('keeps %s task failures separate for distinct bindings', async (mode) => {
+    const Value = createToken<number>()
+    const binding = Value.bind(42)
+    const factory = vi.fn(({ value }: { value: number }) => {
+      throw new SpecificError(value)
+    })
+    const options = { using: { value: Value }, factory }
+    const handler = vi.fn((error: SpecificError) => error)
+    const Recovered =
+      mode === 'sync'
+        ? createSyncTask(options).mapError(SpecificError, handler)
+        : createTask(options).mapError(SpecificError, handler)
+    const branch = withBindings(Recovered, [binding])
+    const Root = createTask({
+      using: {
+        parent: Recovered,
+        child: branch,
+        childAgain: branch,
+        parentAgain: Recovered,
+      },
+      factory: (values) => values,
+    })
+
+    const { parent, child, childAgain, parentAgain } = await resolve(Root, {
+      bindings: [binding],
+    })
+    expect(parent.code).toBe(42)
+    expect(child.code).toBe(42)
+    expect(child).not.toBe(parent)
+    expect(childAgain).toBe(child)
+    expect(parentAgain).toBe(parent)
+    expect(factory).toHaveBeenCalledTimes(2)
+    expect(handler).toHaveBeenCalledTimes(2)
+  })
+
   it('propagates errors thrown by handlers without trying other handlers on that task', () => {
     const handlerError = new Error('handler failed')
     const fallback = vi.fn()

@@ -30,7 +30,7 @@ describe('Token defaults', () => {
     const withDefault = Value.default(42)
     const container = createSyncContainer({ bindings: [Value.bind(undefined)] })
 
-    expect(container.get(withDefault)).toBeUndefined()
+    expect(container.resolve(withDefault).get()).toBeUndefined()
     expect(resolveSync(Value.default(undefined))).toBeUndefined()
   })
 

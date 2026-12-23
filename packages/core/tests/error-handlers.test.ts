@@ -28,9 +28,9 @@ describe('Task error handlers', () => {
     const Task = createSyncTask(() => {
       throw error
     })
-      .onError(fallback)
-      .onError(SpecificError, specific)
-      .onError(BaseError, base)
+      .mapError(fallback)
+      .mapError(SpecificError, specific)
+      .mapError(BaseError, base)
 
     expect(resolveSync(Task)).toBe(42)
     expect(specific).toHaveBeenCalledExactlyOnceWith(error)
@@ -38,7 +38,7 @@ describe('Task error handlers', () => {
     expect(fallback).not.toHaveBeenCalled()
 
     const exact = vi.fn(() => 'exact')
-    expect(resolveSync(Task.onError(DerivedError, exact))).toBe('exact')
+    expect(resolveSync(Task.mapError(DerivedError, exact))).toBe('exact')
     expect(exact).toHaveBeenCalledExactlyOnceWith(error)
   })
 
@@ -49,8 +49,8 @@ describe('Task error handlers', () => {
     const Task = createSyncTask(() => {
       throw error
     })
-      .onError(SpecificError, typed)
-      .onError(handler)
+      .mapError(SpecificError, typed)
+      .mapError(handler)
 
     expect(resolveSync(Task)).toBe(true)
     expect(typed).not.toHaveBeenCalled()
@@ -59,7 +59,7 @@ describe('Task error handlers', () => {
     const onlyFallback = vi.fn(() => undefined)
     const NonError = createSyncTask(() => {
       throw undefined
-    }).onError(onlyFallback)
+    }).mapError(onlyFallback)
     expect(resolveSync(NonError)).toBeUndefined()
     expect(onlyFallback).toHaveBeenCalledExactlyOnceWith(undefined)
   })
@@ -68,10 +68,10 @@ describe('Task error handlers', () => {
     const Original = createTask((): number => {
       throw new DerivedError(42)
     }, 'original')
-    const Recovered = Original.onError(SpecificError, (error) => {
+    const Recovered = Original.mapError(SpecificError, (error) => {
       expectTypeOf(error).toEqualTypeOf<SpecificError>()
       return Promise.resolve(error.code.toString())
-    }).onError((error) => {
+    }).mapError((error) => {
       expectTypeOf(error).toEqualTypeOf<unknown>()
       return false
     })
@@ -86,33 +86,58 @@ describe('Task error handlers', () => {
     const error = new DerivedError(42)
     const factory = vi.fn(() => Promise.reject(error))
     const fallback = vi.fn(() => Promise.resolve('recovered'))
-    const Recovered = createTask(factory).onError(SpecificError, fallback)
+    const Original = createTask(factory)
+    const Recovered = Original.mapError(SpecificError, fallback)
+    const Alternate = Original.mapError(SpecificError, () => null)
+    const observed = vi.fn()
     const Consumer = createSyncTask({
-      using: { first: Recovered, second: Recovered },
-      factory: ({ first, second }) => {
+      using: { first: Recovered, second: Recovered, original: Original },
+      factory: ({ first, second, original }) => {
         expectTypeOf(first).toEqualTypeOf<Promise<string>>()
         expect(first).toBe(second)
-        return first
+        return original.catch(observed)
       },
     })
     const Root = createTask({
-      using: { consumer: Consumer, recovered: Recovered },
-      factory: ({ consumer, recovered }) => {
-        expect(consumer).toBeInstanceOf(Promise)
-        return recovered
+      using: { consumer: Consumer, recovered: Recovered, alternate: Alternate },
+      factory: async ({ consumer, recovered, alternate }) => {
+        await consumer
+        return [recovered, alternate]
       },
     })
 
-    await expect(resolve(Root)).resolves.toBe('recovered')
+    await expect(resolve(Root)).resolves.toEqual(['recovered', null])
     expect(factory).toHaveBeenCalledTimes(1)
     expect(fallback).toHaveBeenCalledExactlyOnceWith(error)
+    expect(observed).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ cause: error })
+    )
+  })
+
+  it('shares a successful factory execution across the original and mapped variants', () => {
+    const factory = vi.fn(() => ({}))
+    const mapper = vi.fn(() => null)
+    const Original = createSyncTask(factory)
+    const Mapped = Original.mapError(mapper)
+    const Root = createSyncTask({
+      using: { original: Original, mapped: Mapped },
+      factory: ({ original, mapped }) => ({ original, mapped }),
+    })
+
+    const { original, mapped } = resolveSync(Root)
+    expect(mapped).toBe(original)
+    expect(factory).toHaveBeenCalledTimes(1)
+    expect(mapper).not.toHaveBeenCalled()
   })
 
   it('allows the consumer to recover an unhandled dependency failure', async () => {
     const error = new DerivedError(42)
-    const Dependency = createTask(() => Promise.reject(error)).onError(TypeError, () => 1)
+    const Dependency = createTask(() => Promise.reject(error)).mapError(
+      TypeError,
+      () => 1
+    )
     const factory = vi.fn(({ value }: { value: number }) => value)
-    const Root = createTask({ using: { value: Dependency }, factory }).onError(
+    const Root = createTask({ using: { value: Dependency }, factory }).mapError(
       SpecificError,
       (failure) => failure.code
     )
@@ -127,7 +152,7 @@ describe('Task error handlers', () => {
     const Dependency = createSyncTask({
       using: { value: Token },
       factory: ({ value }) => value,
-    }).onError(MissingBindingError, handler)
+    }).mapError(MissingBindingError, handler)
     const Root = createSyncTask({
       using: {
         first: Dependency,
@@ -147,13 +172,49 @@ describe('Task error handlers', () => {
     const Task = createSyncTask(() => {
       throw new DerivedError(42)
     })
-      .onError(SpecificError, () => {
+      .mapError(SpecificError, () => {
         throw handlerError
       })
-      .onError(fallback)
+      .mapError(fallback)
 
     expect(() => resolveSync(Task)).toThrow(handlerError)
     expect(fallback).not.toHaveBeenCalled()
+  })
+
+  it('caches sync mapper failures without replacing the original failure', () => {
+    const sourceError = new SpecificError(42)
+    const mappedError = new RangeError('mapper failed')
+    const factory = vi.fn(() => {
+      throw sourceError
+    })
+    const mapper = vi.fn(() => {
+      throw mappedError
+    })
+    const Original = createSyncTask(factory)
+    const Mapped = Original.mapError(SpecificError, mapper)
+    const FirstConsumer = createSyncTask({
+      using: { value: Mapped },
+      factory: ({ value }) => value,
+    }).mapError(RangeError, (error) => error)
+    const SecondConsumer = createSyncTask({
+      using: { value: Mapped },
+      factory: ({ value }) => value,
+    }).mapError(RangeError, (error) => error)
+    const Root = createSyncTask({
+      using: {
+        first: FirstConsumer,
+        second: SecondConsumer,
+        original: Original.mapError(SpecificError, (error) => error),
+      },
+      factory: ({ first, second, original }) => ({ first, second, original }),
+    })
+
+    const result = resolveSync(Root)
+    expect(result.first).toBe(mappedError)
+    expect(result.second).toBe(mappedError)
+    expect(result.original).toBe(sourceError)
+    expect(factory).toHaveBeenCalledTimes(1)
+    expect(mapper).toHaveBeenCalledExactlyOnceWith(sourceError)
   })
 })
 
@@ -193,7 +254,7 @@ describe('Result error handlers', () => {
     const localFallback = vi.fn(() => 'task fallback')
     const Dependency = createSyncTask(() => {
       throw new DerivedError(42)
-    }).onError(BaseError, localFallback)
+    }).mapError(BaseError, localFallback)
     const Root = createTask({
       using: { value: Dependency },
       factory: ({ value }) => `received ${value}`,

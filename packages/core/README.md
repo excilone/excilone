@@ -82,24 +82,26 @@ part of the resolved type:
 const Count = createTask((): number => {
   throw new RangeError('Count unavailable')
 })
-  .onError(Error, () => 'unknown' as const)
-  .onError(RangeError, () => 0)
+  .mapError(Error, () => 'unknown' as const)
+  .mapError(RangeError, () => 0)
 
 const result = createContainer().resolve(Count).mapError(() => null)
 const count = await result.get() // number | 'unknown' | null; here: 0
 ```
 
 At each boundary, the handler for the closest matching error class wins,
-regardless of registration order. `onError(callback)` handles anything that
+regardless of registration order. `mapError(callback)` handles anything that
 didn't match a class, including non-`Error` values. Handlers receive the
 original failure, before any wrapping added by the resolver.
 
 A task can recover its own failure or one propagated by a dependency. If no
 task recovers the failure, the `Result` can return a fallback for that `get()`.
-Recovered task results participate in the same cache as successful factory
-results. Like task factories, handler results are awaited in async tasks and
-returned as-is in sync tasks. `onError()` and `default()` return configured
-copies.
+Mapped task variants share the original execution, including its failure, for
+the same bindings. Each variant caches its own handler result or failure
+separately. Unmapped consumers still receive the original failure, and only a
+new resolution retries a failed execution. Like task factories, handler
+results are awaited in async tasks and returned as-is in sync tasks.
+`mapError()` and `default()` return configured copies.
 
 ## License
 

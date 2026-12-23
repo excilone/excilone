@@ -26,11 +26,11 @@ export type TaskFactory<T, S extends boolean, D extends Dependencies> = (
 type TaskResult<T, S extends boolean> = S extends true ? T : Awaited<T>
 
 export interface Task<T = unknown, S extends boolean = boolean> extends Unit<T, S> {
-  onError<E extends Error, V>(
+  mapError<E extends Error, V>(
     type: ErrorClass<E>,
     callback: ErrorCallback<E, V>
   ): Task<T | TaskResult<V, S>, S>
-  onError<V>(callback: ErrorCallback<unknown, V>): Task<T | TaskResult<V, S>, S>
+  mapError<V>(callback: ErrorCallback<unknown, V>): Task<T | TaskResult<V, S>, S>
 }
 
 interface TaskOptions<T, S extends boolean, D extends Dependencies> {
@@ -84,13 +84,17 @@ function createTaskUnit<T, S extends boolean, D extends Dependencies>(
 function defineTask<T, S extends boolean>(
   task: TaskDefinition & { sync: S }
 ): Task<T, S> {
-  return Object.freeze<Task<T, S>>({
+  const unit: Task<T, S> = Object.freeze({
     [definition]: Object.freeze(task),
-    onError<E extends Error, V>(...registration: ErrorRegistration<E, V>) {
+    mapError<E extends Error, V>(...registration: ErrorRegistration<E, V>) {
       return defineTask<T | TaskResult<V, S>, S>({
         ...task,
-        errorHandlers: registerErrorHandler(task.errorHandlers, registration),
+        recovery: {
+          source: task.recovery?.source ?? unit,
+          handlers: registerErrorHandler(task.recovery?.handlers, registration),
+        },
       })
     },
   })
+  return unit
 }

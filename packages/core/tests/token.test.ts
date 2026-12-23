@@ -34,6 +34,33 @@ describe('Token defaults', () => {
     expect(resolveSync(Value.default(undefined))).toBeUndefined()
   })
 
+  it('keeps two defaults and the unbound token distinct in the same resolution', () => {
+    const Value = createToken<number>()
+    const First = Value.default('first' as const)
+    const Second = Value.default('second' as const)
+    const Read = createSyncTask({
+      using: { value: Value },
+      factory: ({ value }) => value,
+    }).mapError(MissingBindingError, () => null)
+    const Root = createSyncTask({
+      using: { first: First, second: Second, original: Read },
+      factory: ({ first, second, original }) => ({ first, second, original }),
+    })
+
+    const result = resolveSync(Root)
+    expectTypeOf(result).toEqualTypeOf<{
+      first: number | 'first'
+      second: number | 'second'
+      original: number | null
+    }>()
+    expect(result).toEqual({ first: 'first', second: 'second', original: null })
+    expect(resolveSync(Root, { bindings: [Value.bind(42)] })).toEqual({
+      first: 42,
+      second: 42,
+      original: 42,
+    })
+  })
+
   it('caches a default independently from an override, even with the same value', () => {
     const Value = createToken<object>()
     const shared = {}

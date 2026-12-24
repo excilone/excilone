@@ -11,6 +11,7 @@ import {
   packages,
   type Version,
 } from '../catalog.js'
+import { CatalogSelect } from '../components/catalog-select.js'
 import { DependencyGraph, ResolutionPipeline } from '../components/diagrams.js'
 import { BindingLab, hasLiveDemo, ServiceLab } from '../components/labs.js'
 import { DocLink, Footer, SiteHeader } from '../components/navigation.js'
@@ -88,52 +89,38 @@ function Contents({
     <>
       <div className="doc-selects">
         {packages.length > 1 && (
-          <label>
-            Package
-            <select
-              value={pkg.id}
-              onChange={(event) => {
-                void navigate({
-                  to: '/docs/$/',
-                  params: { _splat: event.currentTarget.value },
-                })
-              }}
-            >
-              {packages.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label>
-          Version
-          <select
-            value={version.id}
-            onChange={(event) => {
-              const target = findVersion(pkg, event.currentTarget.value)
-              if (!target) return
-              const path = findPage(target, page.path)?.path ?? ''
-              void navigate({
-                to: '/docs/$/',
-                params: {
-                  _splat: path
-                    ? `${pkg.id}/${target.id}/${path}`
-                    : `${pkg.id}/${target.id}`,
-                },
-              })
+          <CatalogSelect
+            label="Package"
+            value={pkg.id}
+            options={packages.map((entry) => ({ value: entry.id, label: entry.name }))}
+            onChange={(value) => {
+              void navigate({ to: '/docs/$/', params: { _splat: value } })
             }}
-          >
-            {pkg.versions.map(({ id }) => (
-              <option key={id} value={id}>
-                {id === 'next'
-                  ? 'Next · unreleased'
-                  : `${id}${id === pkg.latest ? ' · stable' : ''}`}
-              </option>
-            ))}
-          </select>
-        </label>
+          />
+        )}
+        <CatalogSelect
+          label="Version"
+          value={version.id}
+          options={pkg.versions.map(({ id }) => ({
+            value: id,
+            label: id === 'next' ? 'Next' : `v${id}`,
+            status:
+              id === 'next' ? 'Unreleased' : id === pkg.latest ? 'Stable' : 'Archived',
+          }))}
+          onChange={(value) => {
+            const target = findVersion(pkg, value)
+            if (!target) return
+            const path = findPage(target, page.path)?.path ?? ''
+            void navigate({
+              to: '/docs/$/',
+              params: {
+                _splat: path
+                  ? `${pkg.id}/${target.id}/${path}`
+                  : `${pkg.id}/${target.id}`,
+              },
+            })
+          }}
+        />
       </div>
       {listing.map((section) => (
         <nav key={section.label} aria-label={section.label} className="section-nav">

@@ -9,6 +9,7 @@
     "check:site": "tsc --noEmit"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
     "@excilone/core": "workspace:*",
     "@excilone/core-stable": "npm:@excilone/core@0.5.0",
     "@fontsource-variable/commissioner": "^5.3.1",

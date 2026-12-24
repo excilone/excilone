@@ -21,6 +21,7 @@ export interface TokenDefinition {
   readonly label: string
   readonly sync: true
   readonly identity: symbol
+  readonly baseFallback?: InstalledBinding
   readonly fallback?: InstalledBinding
 }
 

@@ -11,6 +11,85 @@ import {
 } from '../src/index.js'
 
 describe('Token defaults', () => {
+  it('uses a base default unless a variant or the nearest binding overrides it', () => {
+    const Value = createToken(5)
+    const Variant = Value.default('variant')
+    const Replaced = Variant.default(false)
+    const container = createSyncContainer({ bindings: [Value.bind(10)] })
+    const WithoutBinding = createSyncTask({
+      using: { base: Value, variant: Variant, replaced: Replaced },
+      factory: (values) => values,
+    })
+
+    expect(resolveSync(WithoutBinding)).toEqual({
+      base: 5,
+      variant: 'variant',
+      replaced: false,
+    })
+    expect(container.resolve(WithoutBinding).get()).toEqual({
+      base: 10,
+      variant: 10,
+      replaced: 10,
+    })
+    expect(
+      container
+        .resolve(withBindings(Replaced, [Value.bind(15)]), { bindings: [Value.bind(12)] })
+        .get()
+    ).toBe(15)
+  })
+
+  it('distinguishes omission from explicit null and undefined defaults', () => {
+    expect(() => resolveSync(createToken<undefined>())).toThrow(MissingBindingError)
+    expect(resolveSync(createToken(undefined))).toBeUndefined()
+    expect(resolveSync(createToken(null))).toBeNull()
+
+    const Value = createToken<number | null | undefined>(5)
+    expect(resolveSync(Value.default(undefined))).toBeUndefined()
+    expect(resolveSync(Value.default(null))).toBeNull()
+    expect(
+      resolveSync(Value.default(null), { bindings: [Value.bind(undefined)] })
+    ).toBeUndefined()
+    expect(
+      resolveSync(Value.default(undefined), { bindings: [Value.bind(null)] })
+    ).toBeNull()
+  })
+
+  it('keeps tag changes independent of binding and fallback identities', () => {
+    const Untagged = createToken<number>()
+    const Tagged = Untagged.withTag('count')
+    expect(() => resolveSync(Untagged)).toThrow('token "Token"')
+    expect(() => resolveSync(Tagged)).toThrow('token "count"')
+    expect(resolveSync(Tagged, { bindings: [Untagged.bind(7)] })).toBe(7)
+    expect(resolveSync(Untagged, { bindings: [Tagged.bind(8)] })).toBe(8)
+
+    const Base = createToken('default')
+    const Variant = Base.default(null)
+    expect(resolveSync(Base.withTag('base'))).toBe('default')
+    expect(resolveSync(Variant.withTag('variant'))).toBeNull()
+    expect(
+      resolveSync(Variant.withTag('variant'), { bindings: [Base.bind('bound')] })
+    ).toBe('bound')
+  })
+
+  it('caches a base default separately from an explicit binding with the same value', () => {
+    const Value = createToken(5)
+    const factory = vi.fn(({ value }: { value: number }) => ({ value }))
+    const Read = createSyncTask({ using: { value: Value }, factory })
+    const Root = createSyncTask({
+      using: {
+        base: Read,
+        bound: withBindings(Read, [Value.bind(5)]),
+        baseAgain: Read,
+      },
+      factory: (values) => values,
+    })
+
+    const { base, bound, baseAgain } = resolveSync(Root)
+    expect(base).toBe(baseAgain)
+    expect(base).not.toBe(bound)
+    expect(factory).toHaveBeenCalledTimes(2)
+  })
+
   it('widens the result without changing the original token or its binding type', () => {
     const NumberToken = createToken<number>()
     const OptionalNumber = NumberToken.default('guest' as const)
@@ -85,7 +164,7 @@ describe('Token defaults', () => {
 
 describe('Token bindings', () => {
   it('injects the nearest binding and reuses the ancestor result after a shadow', () => {
-    const Color = createToken<string>('color')
+    const Color = createToken<string>().withTag('color')
     const factory = vi.fn(({ color }: { color: string }) => color)
     const Paint = createSyncTask({ using: { color: Color }, factory })
     const Root = createSyncTask({

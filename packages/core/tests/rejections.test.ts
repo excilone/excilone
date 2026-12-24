@@ -59,7 +59,7 @@ it('reuses an async rejection in the same resolution and retries in a new one', 
 })
 
 it('reports a missing token and rejects duplicate bindings in a scope', async () => {
-  const Token = createToken<number>('number')
+  const Token = createToken<number>().withTag('number')
   const Task = createTask({ using: { value: Token }, factory: ({ value }) => value })
   await expect(resolve(Task)).rejects.toBeInstanceOf(MissingBindingError)
   await expect(

@@ -43,7 +43,8 @@ jobs:
         run: pnpm --filter @excilone/docs build:site
         env:
           DOCS_BASE_PATH: ${{ steps.pages.outputs.base_path || (github.event_name == 'pull_request' && '/excilone') || '' }}
-          VITE_DOCS_ORIGIN: ${{ steps.pages.outputs.origin }}
+          # Pages can return an HTTP URL before the first certificate is provisioned.
+          VITE_DOCS_ORIGIN: ${{ steps.pages.outputs.host && format('https://{0}', steps.pages.outputs.host) || '' }}
           DOCS_VERIFY_NPM: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - run: pnpm --filter @excilone/docs check:site
       - uses: actions/upload-pages-artifact@v3

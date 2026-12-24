@@ -43,3 +43,19 @@ export class SyncServiceResolutionError extends ExciloneError {
     this.name = 'SyncServiceResolutionError'
   }
 }
+
+export class GlobalServiceDependencyError extends ExciloneError {
+  constructor(label: string) {
+    super(
+      `Global service "${label}" depends on a service not registered with the container`
+    )
+    this.name = 'GlobalServiceDependencyError'
+  }
+}
+
+export class ContainerClosedError extends ExciloneError {
+  constructor() {
+    super('The container is closing or closed')
+    this.name = 'ContainerClosedError'
+  }
+}

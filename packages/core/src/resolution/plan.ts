@@ -5,47 +5,61 @@ import type { Unit } from '../units/unit.js'
 interface UnitPlan {
   readonly tokens: readonly TokenDefinition[]
   readonly serviceDepth: number
+  readonly hasLocalServices: boolean
 }
 
-const planned = new WeakMap<Unit, UnitPlan>()
+export type Planner = (unit: Unit) => UnitPlan
 
-export function planUnit(unit: Unit, visiting = new Set<Unit>()): UnitPlan {
-  const existing = planned.get(unit)
-  if (existing) return existing
+export const planUnit = createPlanner()
 
-  if (visiting.has(unit)) {
-    throw new CycleError([...visiting, unit].map((node) => node[definition].label))
-  }
+export function createPlanner(globals?: ReadonlySet<Unit>): Planner {
+  const planned = new WeakMap<Unit, UnitPlan>()
 
-  visiting.add(unit)
-  const current = unit[definition]
-  const tokens = new Set<TokenDefinition>()
-  let serviceDepth = 0
-  switch (current.kind) {
-    case 'token':
-      tokens.add(current)
-      break
-    case 'scope': {
-      const child = planUnit(current.unit, visiting)
-      for (const token of child.tokens) {
-        if (!current.bindings.has(token.identity)) tokens.add(token)
-      }
-      serviceDepth = child.serviceDepth
-      break
+  return function plan(unit: Unit, visiting = new Set<Unit>()): UnitPlan {
+    const existing = planned.get(unit)
+    if (existing) return existing
+
+    if (visiting.has(unit)) {
+      throw new CycleError([...visiting, unit].map((node) => node[definition].label))
     }
-    case 'service':
-    case 'task':
-      for (const [, dependency] of current.dependencies) {
-        const child = planUnit(dependency, visiting)
-        for (const token of child.tokens) tokens.add(token)
-        serviceDepth = Math.max(serviceDepth, child.serviceDepth)
-      }
-      if (current.kind === 'service') serviceDepth++
-      break
-  }
-  visiting.delete(unit)
 
-  const result = { tokens: [...tokens], serviceDepth }
-  planned.set(unit, result)
-  return result
+    visiting.add(unit)
+    const current = unit[definition]
+    const tokens = new Set<TokenDefinition>()
+    let serviceDepth = 0
+    let hasLocalServices = false
+    switch (current.kind) {
+      case 'token':
+        tokens.add(current)
+        break
+      case 'scope': {
+        const child = plan(current.unit, visiting)
+        for (const token of child.tokens) {
+          if (!current.bindings.has(token.identity)) tokens.add(token)
+        }
+        serviceDepth = child.serviceDepth
+        hasLocalServices = child.hasLocalServices
+        break
+      }
+      case 'service':
+      case 'task':
+        for (const [, dependency] of current.dependencies) {
+          const child = plan(dependency, visiting)
+          for (const token of child.tokens) tokens.add(token)
+          serviceDepth = Math.max(serviceDepth, child.serviceDepth)
+          hasLocalServices ||= child.hasLocalServices
+        }
+        if (current.kind === 'service') {
+          serviceDepth++
+          if (globals?.has(unit)) tokens.clear()
+          else hasLocalServices = true
+        }
+        break
+    }
+    visiting.delete(unit)
+
+    const result = { tokens: [...tokens], serviceDepth, hasLocalServices }
+    planned.set(unit, result)
+    return result
+  }
 }

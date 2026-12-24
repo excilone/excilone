@@ -1,7 +1,80 @@
-import type { ServiceDefinition } from '../units/definition.js'
+import { ContainerClosedError, GlobalServiceDependencyError } from '../errors.js'
+import { definition, type ServiceDefinition } from '../units/definition.js'
+import type { Service } from '../units/service.js'
+import type { Unit } from '../units/unit.js'
 import { executionError, reportFailure } from './error-handlers.js'
+import { createPlanner, type Planner, planUnit } from './plan.js'
+import type { Scope } from './scope.js'
 
-export class ServiceRegistry {
+export class ContainerLifecycle {
+  readonly plan: Planner
+  private readonly globals: ReadonlySet<Unit>
+  private readonly services = new ServiceRegistry()
+  private readonly instances = new Map<Unit, Promise<unknown>>()
+  private readonly pending = new Set<Promise<void>>()
+  private closing?: Promise<void>
+
+  constructor(
+    readonly scope: Scope,
+    services: readonly Service[] = []
+  ) {
+    this.globals = new Set(services)
+    this.plan = this.globals.size > 0 ? createPlanner(this.globals) : planUnit
+    for (const service of services) {
+      const { kind, label } = service[definition]
+      if (kind !== 'service')
+        throw new TypeError('Only services may be registered as global')
+      if (this.plan(service).hasLocalServices)
+        throw new GlobalServiceDependencyError(label)
+    }
+  }
+
+  isGlobal(unit: Unit): boolean {
+    return this.globals.has(unit)
+  }
+
+  acquire(
+    unit: Unit,
+    service: ServiceDefinition,
+    init: () => Promise<unknown>
+  ): Promise<unknown> {
+    const existing = this.instances.get(unit)
+    if (existing) return existing
+
+    const pending = this.services.acquire(service, this.plan(unit).serviceDepth, init)
+    this.instances.set(unit, pending)
+    // Each active resolution keeps its own failed lookup. A new resolution may retry.
+    void pending.catch(() => this.instances.delete(unit))
+    return pending
+  }
+
+  assertOpen(): void {
+    if (this.closing !== undefined) throw new ContainerClosedError()
+  }
+
+  async run(evaluate: () => Promise<unknown>): Promise<unknown> {
+    this.assertOpen()
+    const { promise, resolve } = Promise.withResolvers<void>()
+    this.pending.add(promise)
+    try {
+      return await evaluate()
+    } finally {
+      this.pending.delete(promise)
+      resolve()
+    }
+  }
+
+  close(): Promise<void> {
+    this.closing ??= Promise.resolve().then(async () => {
+      await Promise.allSettled(this.pending)
+      this.instances.clear()
+      await this.services.dispose()
+    })
+    return this.closing
+  }
+}
+
+class ServiceRegistry {
   private readonly acquired: {
     depth: number
     release: () => void | PromiseLike<void>

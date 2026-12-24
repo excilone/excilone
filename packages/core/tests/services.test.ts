@@ -132,6 +132,25 @@ it('waits for work started behind a sync task before disposing its service', asy
   expect(dispose).toHaveBeenCalledExactlyOnceWith('local')
 })
 
+it('closes a service that finishes initializing after the root has failed', async () => {
+  const pending = Promise.withResolvers<string>()
+  const dispose = vi.fn()
+  const Local = createService({ init: () => pending.promise, dispose })
+  const failure = new Error('root failed')
+  const Root = createSyncTask({
+    using: { local: Local },
+    factory: () => {
+      throw failure
+    },
+  })
+
+  const result = resolve(Root)
+  const rejection = expect(result).rejects.toMatchObject({ cause: failure })
+  pending.resolve('late service')
+  await rejection
+  expect(dispose).toHaveBeenCalledExactlyOnceWith('late service')
+})
+
 it('preserves task and cleanup failures and observes every failed disposal', async () => {
   const taskFailure = new Error('task')
   const firstFailure = new RangeError('first dispose')

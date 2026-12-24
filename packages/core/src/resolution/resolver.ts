@@ -1,11 +1,18 @@
 import { MissingBindingError, SyncServiceResolutionError } from '../errors.js'
-import { definition, type TaskDefinition } from '../units/definition.js'
+import {
+  definition,
+  type ServiceDefinition,
+  type TaskDefinition,
+} from '../units/definition.js'
 import type { Unit, UnitKey } from '../units/unit.js'
 import { recover } from './error-handlers.js'
 import { executeAsync, executeSync } from './execute.js'
-import { planUnit } from './plan.js'
 import { findBinding, type Scope } from './scope.js'
-import { initializeService, type ResolutionLifecycle } from './services.js'
+import {
+  type ContainerLifecycle,
+  initializeService,
+  type ResolutionLifecycle,
+} from './services.js'
 
 const missingBinding = Symbol()
 
@@ -21,9 +28,10 @@ function cacheNode(): CacheNode {
 export function resolveUnit<T, S extends boolean>(
   unit: Unit<T, S>,
   scope: Scope,
+  container: ContainerLifecycle,
   lifecycle?: ResolutionLifecycle
 ): S extends true ? T : Promise<T> {
-  planUnit(unit)
+  const { plan } = container
   const cache = new WeakMap<Unit, CacheNode>()
 
   function cacheSlot(task: Unit, scope: Scope): CacheNode {
@@ -32,7 +40,7 @@ export function resolveUnit<T, S extends boolean>(
       node = cacheNode()
       cache.set(task, node)
     }
-    for (const token of planUnit(task).tokens) {
+    for (const token of plan(task).tokens) {
       const identity = findBinding(scope, token)?.identity ?? missingBinding
       let child: CacheNode | undefined = node.children.get(identity)
       if (!child) {
@@ -58,12 +66,11 @@ export function resolveUnit<T, S extends boolean>(
         if (!lifecycle) throw new SyncServiceResolutionError()
         const slot = cacheSlot(unit, scope)
         if (slot.entry?.ok) return slot.entry.value
-        const pending = lifecycle.services.acquire(
-          current,
-          planUnit(unit).serviceDepth,
-          async () =>
-            initializeService(current, await resolveDependencies(current, scope))
-        )
+        const global = container.isGlobal(unit)
+        const init = () => evaluateAsync(current, global ? container.scope : scope)
+        const pending = global
+          ? container.acquire(unit, current, init)
+          : lifecycle.services.acquire(current, plan(unit).serviceDepth, init)
         slot.entry = { ok: true, value: pending }
         lifecycle.track(pending)
         return pending
@@ -113,27 +120,25 @@ export function resolveUnit<T, S extends boolean>(
     return executeSync(task, values)
   }
 
-  async function evaluateAsync(task: TaskDefinition, scope: Scope): Promise<unknown> {
-    if (task.recovery) {
+  async function evaluateAsync(
+    unit: ServiceDefinition | TaskDefinition,
+    scope: Scope
+  ): Promise<unknown> {
+    if (unit.kind === 'task' && unit.recovery) {
       try {
-        return await evaluate(task.recovery.source, scope)
+        return await evaluate(unit.recovery.source, scope)
       } catch (error) {
-        return recover(task.recovery.handlers, error)
+        return recover(unit.recovery.handlers, error)
       }
     }
-    return executeAsync(task, await resolveDependencies(task, scope))
-  }
-
-  async function resolveDependencies(
-    unit: Pick<TaskDefinition, 'dependencies'>,
-    scope: Scope
-  ) {
     const values: Record<UnitKey, unknown> = Object.create(null)
     for (const [key, dependency] of unit.dependencies) {
       const value = evaluate(dependency, scope)
       values[key] = dependency[definition].sync ? value : await value
     }
-    return values
+    return unit.kind === 'task'
+      ? executeAsync(unit, values)
+      : initializeService(unit, values)
   }
 
   return evaluate(unit, scope) as S extends true ? T : Promise<T>

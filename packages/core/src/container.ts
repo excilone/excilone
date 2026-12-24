@@ -1,3 +1,4 @@
+import { SyncServiceResolutionError } from './errors.js'
 import {
   type ErrorCallback,
   type ErrorClass,
@@ -8,8 +9,10 @@ import {
 } from './resolution/error-handlers.js'
 import { resolveUnit } from './resolution/resolver.js'
 import type { Scope } from './resolution/scope.js'
+import { ContainerLifecycle, ResolutionLifecycle } from './resolution/services.js'
 import { type Binding, installBindings } from './units/bindings.js'
 import { definition } from './units/definition.js'
+import type { Service } from './units/service.js'
 import type { Unit } from './units/unit.js'
 
 export interface ResolutionOptions {
@@ -18,6 +21,7 @@ export interface ResolutionOptions {
 
 export interface ContainerOptions {
   readonly bindings?: readonly Binding[]
+  readonly services?: readonly Service[]
 }
 
 type ResolutionResult<T, S extends boolean, USync extends boolean, F> = S extends true
@@ -26,11 +30,12 @@ type ResolutionResult<T, S extends boolean, USync extends boolean, F> = S extend
     : Promise<T | Awaited<F>>
   : Promise<Awaited<T | F>>
 
-export interface Container<S extends boolean = false> {
+export interface Container<S extends boolean = false> extends AsyncDisposable {
   resolve<T, USync extends boolean>(
     unit: Unit<T, USync>,
     options?: ResolutionOptions
   ): Result<T, S, USync>
+  close(): Promise<void>
 }
 
 export interface Result<T, S extends boolean, USync extends boolean, F = never> {
@@ -43,11 +48,13 @@ export interface Result<T, S extends boolean, USync extends boolean, F = never> 
 }
 
 export function createContainer(options?: ContainerOptions): Container {
-  return defineContainer(false, createGetter(options))
+  return defineContainer(false, options)
 }
 
-export function createSyncContainer(options?: ContainerOptions): Container<true> {
-  return defineContainer(true, createGetter(options))
+export function createSyncContainer(
+  options?: ContainerOptions & { readonly services?: never }
+): Container<true> {
+  return defineContainer(true, options)
 }
 
 export function resolve<T>(
@@ -66,22 +73,40 @@ export function resolveSync<T, S extends boolean>(
 
 function defineContainer<S extends boolean>(
   sync: S,
-  getValue: ReturnType<typeof createGetter>
+  options?: ContainerOptions
 ): Container<S> {
+  if (sync && (options?.services?.length ?? 0) > 0) throw new SyncServiceResolutionError()
+  const scope: Scope = { bindings: installBindings(options?.bindings ?? []) }
+  const container = new ContainerLifecycle(scope, options?.services)
+  const close = () => container.close()
+
   return {
     resolve<T, USync extends boolean>(unit: Unit<T, USync>, options?: ResolutionOptions) {
-      return defineResult(sync, unit, () => getValue(unit, options))
+      return defineResult(sync, unit, container, options)
     },
+    close,
+    [Symbol.asyncDispose]: close,
   }
 }
 
 function defineResult<T, S extends boolean, USync extends boolean, F = never>(
   sync: S,
   unit: Unit<T, USync>,
-  getValue: () => unknown,
+  container: ContainerLifecycle,
+  options?: ResolutionOptions,
   errorHandlers?: ErrorHandlers
 ): Result<T, S, USync, F> {
+  function getValue(lifecycle?: ResolutionLifecycle): unknown {
+    const { serviceDepth } = container.plan(unit)
+    if (serviceDepth && !lifecycle) throw new SyncServiceResolutionError()
+    const scope = options?.bindings
+      ? { bindings: installBindings(options.bindings), parent: container.scope }
+      : container.scope
+    return resolveUnit(unit, scope, container, serviceDepth ? lifecycle : undefined)
+  }
+
   function getSync(): unknown {
+    container.assertOpen()
     try {
       return getValue()
     } catch (error) {
@@ -90,13 +115,18 @@ function defineResult<T, S extends boolean, USync extends boolean, F = never>(
     }
   }
 
-  async function getAsync(): Promise<unknown> {
-    try {
-      return await getValue()
-    } catch (error) {
-      if (errorHandlers) return recover(errorHandlers, error)
-      throw error
-    }
+  function getAsync(): Promise<unknown> {
+    return container.run(() => {
+      const lifecycle = new ResolutionLifecycle()
+      return lifecycle.run(async () => {
+        try {
+          return await getValue(sync ? undefined : lifecycle)
+        } catch (error) {
+          if (errorHandlers) return recover(errorHandlers, error)
+          throw error
+        }
+      })
+    })
   }
 
   return {
@@ -108,23 +138,10 @@ function defineResult<T, S extends boolean, USync extends boolean, F = never>(
       return defineResult<T, S, USync, F | V>(
         sync,
         unit,
-        getValue,
+        container,
+        options,
         registerErrorHandler(errorHandlers, registration)
       )
     },
-  }
-}
-
-function createGetter(options?: ContainerOptions) {
-  const globalScope: Scope = { bindings: installBindings(options?.bindings ?? []) }
-
-  return function getValue<T, S extends boolean>(
-    unit: Unit<T, S>,
-    options?: ResolutionOptions
-  ) {
-    const scope = options?.bindings
-      ? { bindings: installBindings(options.bindings), parent: globalScope }
-      : globalScope
-    return resolveUnit(unit, scope)
   }
 }

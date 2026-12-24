@@ -14,6 +14,8 @@ export {
 } from './container.js'
 export type { Binding, Token } from './units/bindings.js'
 export { createToken, withBindings } from './units/bindings.js'
+export type { Service, ServiceOptions } from './units/service.js'
+export { createService } from './units/service.js'
 export type {
   Dependencies,
   ResolvedDependencies,

@@ -24,9 +24,21 @@ export interface TokenDefinition {
   readonly fallback?: InstalledBinding
 }
 
+export interface ServiceDefinition {
+  readonly kind: 'service'
+  readonly label: string
+  readonly sync: false
+  readonly dependencies: readonly (readonly [UnitKey, Unit])[]
+  readonly init: (values: Record<UnitKey, unknown>) => unknown
+  readonly dispose: (value: unknown) => void | PromiseLike<void>
+  readonly initErrorHandlers?: ErrorHandlers
+  readonly disposeErrorHandlers?: ErrorHandlers
+}
+
 export type UnitDefinition =
   | TaskDefinition
   | TokenDefinition
+  | ServiceDefinition
   | {
       readonly kind: 'scope'
       readonly label: string

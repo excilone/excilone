@@ -74,11 +74,13 @@ function createTaskUnit<T, S extends boolean, D extends Dependencies>(
     kind: 'task',
     label: tag ?? 'Task',
     sync,
-    dependencies: Reflect.ownKeys(using).map(
-      (key) => [key, (using as Dependencies)[key]] as const
-    ),
+    dependencies: dependencyEntries(using),
     factory: (values) => factory(values as ResolvedDependencies<D, S>),
   })
+}
+
+export function dependencyEntries(using: Dependencies) {
+  return Reflect.ownKeys(using).map((key) => [key, using[key]] as const)
 }
 
 function defineTask<T, S extends boolean>(

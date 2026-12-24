@@ -36,3 +36,26 @@ export class ExecutionError extends ExciloneError {
     this.cause = originalError
   }
 }
+
+export class SyncServiceResolutionError extends ExciloneError {
+  constructor() {
+    super('Services must be resolved through an async container')
+    this.name = 'SyncServiceResolutionError'
+  }
+}
+
+export class GlobalServiceDependencyError extends ExciloneError {
+  constructor(label: string) {
+    super(
+      `Global service "${label}" depends on a service not registered with the container`
+    )
+    this.name = 'GlobalServiceDependencyError'
+  }
+}
+
+export class ContainerClosedError extends ExciloneError {
+  constructor() {
+    super('The container is closing or closed')
+    this.name = 'ContainerClosedError'
+  }
+}

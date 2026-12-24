@@ -103,6 +103,65 @@ new resolution retries a failed execution. Like task factories, handler
 results are awaited in async tasks and returned as-is in sync tasks.
 `mapError()` and `default()` return configured copies.
 
+## Services
+
+A service is a unit with a lazy `init` and a `dispose` callback. `using`
+declares the inputs to `init`, and `dispose` receives exactly the instance it
+returned. Other units can consume a service through `using`.
+
+```ts
+import { createContainer, createService, createTask } from '@excilone/core'
+
+const Database = createService({
+  using: { config: DatabaseConfig },
+  init: ({ config }) => connect(config.url),
+  dispose: (db) => db.close(),
+})
+  .onInitError((error) => console.error('Database initialization failed', error))
+  .onDisposeError((error) => console.error('Database shutdown failed', error))
+
+const FindUsers = createTask({
+  using: { db: Database },
+  factory: ({ db }) => db.users.findAll(),
+})
+
+await using container = createContainer({
+  bindings: [DatabaseConfig.bind(config)],
+  services: [Database],
+})
+
+const users = await container.resolve(FindUsers).get()
+```
+
+- **Local services** are shared within one resolution by the identity of the
+  service and the bindings it consumes. They stay open until that resolution
+  finishes, and already-started work is awaited before cleanup. Do not return
+  a local service, stream, or iterator that still needs it after `get()`.
+- **Global services** are registered in `createContainer({ services })`, shared
+  across that container's resolutions, and initialized using the container's
+  bindings. Register the same configured service you use in `using`. A global
+  service cannot depend on an unregistered service. `await container.close()`
+  or `await using` waits for active resolutions, including local cleanup, before
+  closing global services. Once closing starts, new `get()` calls are rejected.
+
+Resolve service graphs with `createContainer()` or the standalone async
+`resolve()`. A `createSyncTask` can still participate: it receives the
+service as a promise. `init` and `dispose` may be synchronous or asynchronous.
+
+`onInitError()` and `onDisposeError()` observe errors from their respective
+callbacks. They accept an error class and a callback, or a catch-all callback,
+and their return values are ignored. A consuming task can recover an
+initialization error with `mapError()`; a `Result` can recover it if it reaches
+`get()`. A failed initialization does not call `dispose`; the `init` callback
+must release any partially acquired resources before failing.
+
+Services that did initialize are disposed in reverse dependency order, even
+when the resolution fails. Disposal failures do not stop the remaining cleanup.
+They reject `get()` for local services or `close()` for globals, and are not
+handled by `Result.mapError()`. Multiple disposal failures are reported in
+an `AggregateError`; simultaneous resolution and cleanup failures are
+preserved in a `SuppressedError`.
+
 ## License
 
 See [LICENSE](/LICENSE).

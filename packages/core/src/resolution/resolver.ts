@@ -1,4 +1,5 @@
 import { MissingBindingError, SyncServiceResolutionError } from '../errors.js'
+import type { InstalledBinding } from '../units/bindings.js'
 import {
   definition,
   type ServiceDefinition,
@@ -17,7 +18,7 @@ import {
 const missingBinding = Symbol()
 
 interface CacheNode {
-  children: Map<symbol, CacheNode>
+  children: Map<InstalledBinding['identity'], CacheNode>
   entry?: { ok: true; value: unknown } | { ok: false; error: unknown }
 }
 

@@ -18,6 +18,7 @@ it('initializes local services lazily, shares them by binding, and closes them a
     service.open = false
   })
   const Local = createService({ using: { name: Name }, init, dispose })
+  const binding = Name.bind('parent')
   const Check = createSyncTask({
     using: { local: Local },
     factory: ({ local }) => {
@@ -29,17 +30,19 @@ it('initializes local services lazily, shares them by binding, and closes them a
     using: {
       local: Local,
       check: Check,
+      shared: withBindings(Local, [binding]),
       branch: withBindings(Local, [Name.bind('branch')]),
     },
-    async factory({ local, check, branch }) {
+    async factory({ local, check, shared, branch }) {
       expectTypeOf(local).toEqualTypeOf<{ name: string; open: boolean }>()
       expect(await check).toBe(local)
+      expect(shared).toBe(local)
       expect(local.open).toBe(true)
       expect(branch.open).toBe(true)
       return [local, branch]
     },
   })
-  const result = createContainer().resolve(Root, { bindings: [Name.bind('parent')] })
+  const result = createContainer().resolve(Root, { bindings: [binding] })
   expect(init).not.toHaveBeenCalled()
 
   await expect(result.get()).resolves.toEqual([

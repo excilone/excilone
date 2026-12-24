@@ -169,7 +169,7 @@ describe('Task error handlers', () => {
   it.each([
     'sync',
     'async',
-  ])('keeps %s task failures separate for distinct bindings', async (mode) => {
+  ])('shares %s task failures across scopes only for the same binding', async (mode) => {
     const Value = createToken<number>()
     const binding = Value.bind(42)
     const factory = vi.fn(({ value }: { value: number }) => {
@@ -181,24 +181,23 @@ describe('Task error handlers', () => {
       mode === 'sync'
         ? createSyncTask(options).mapError(SpecificError, handler)
         : createTask(options).mapError(SpecificError, handler)
-    const branch = withBindings(Recovered, [binding])
     const Root = createTask({
       using: {
         parent: Recovered,
-        child: branch,
-        childAgain: branch,
+        child: withBindings(Recovered, [binding]),
+        distinct: withBindings(Recovered, [Value.bind(42)]),
         parentAgain: Recovered,
       },
       factory: (values) => values,
     })
 
-    const { parent, child, childAgain, parentAgain } = await resolve(Root, {
+    const { parent, child, distinct, parentAgain } = await resolve(Root, {
       bindings: [binding],
     })
     expect(parent.code).toBe(42)
-    expect(child.code).toBe(42)
-    expect(child).not.toBe(parent)
-    expect(childAgain).toBe(child)
+    expect(child).toBe(parent)
+    expect(distinct.code).toBe(42)
+    expect(distinct).not.toBe(parent)
     expect(parentAgain).toBe(parent)
     expect(factory).toHaveBeenCalledTimes(2)
     expect(handler).toHaveBeenCalledTimes(2)

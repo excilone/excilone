@@ -148,28 +148,30 @@ describe('Token bindings', () => {
     expect(resolveSync(Root)).toEqual(['local/one', 'local/two'])
   })
 
-  it('keys the transitive cache by each installed binding instead of its value', () => {
+  it('shares transitive results across scopes using the same binding object', () => {
     const Value = createToken<object>()
-    const binding = Value.bind({})
+    const value = {}
+    const binding = Value.bind(value)
     const factory = vi.fn(({ value }: { value: object }) => ({ value }))
     const Read = createSyncTask({ using: { value: Value }, factory })
     const Intermediate = createSyncTask({
       using: { read: Read },
       factory: ({ read }) => read,
     })
-    const local = withBindings(Intermediate, [binding])
     const Root = createSyncTask({
-      using: { original: Intermediate, local, repeatedLocal: local },
-      factory: ({ original, local, repeatedLocal }) => ({
-        original,
-        local,
-        repeatedLocal,
-      }),
+      using: {
+        original: Intermediate,
+        local: withBindings(Intermediate, [binding]),
+        sibling: withBindings(Intermediate, [binding]),
+        distinct: withBindings(Intermediate, [Value.bind(value)]),
+      },
+      factory: (values) => values,
     })
     const result = resolveSync(Root, { bindings: [binding] })
-    expect(result.original).not.toBe(result.local)
-    expect(result.original.value).toBe(result.local.value)
-    expect(result.local).toBe(result.repeatedLocal)
+    expect(result.local).toBe(result.original)
+    expect(result.sibling).toBe(result.original)
+    expect(result.distinct).not.toBe(result.original)
+    expect(result.distinct.value).toBe(result.original.value)
     expect(factory).toHaveBeenCalledTimes(2)
   })
 

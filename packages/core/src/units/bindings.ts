@@ -15,7 +15,7 @@ export interface Binding<T = unknown> {
 }
 
 export interface InstalledBinding {
-  readonly identity: symbol
+  readonly identity: Binding | symbol
   readonly value: unknown
 }
 
@@ -61,7 +61,7 @@ export function installBindings(bindings: readonly Binding[]) {
   for (const binding of bindings) {
     const token = binding[bindingToken]
     if (installed.has(token.identity)) throw new DuplicateBindingError(token.label)
-    installed.set(token.identity, { identity: Symbol(), value: binding.value })
+    installed.set(token.identity, { identity: binding, value: binding.value })
   }
   return installed
 }

@@ -13,7 +13,7 @@ import {
 import type { Unit } from './unit.js'
 
 export interface Service<T = unknown> extends Unit<T, false> {
-  readonly [definition]: ServiceDefinition & { readonly result?: T }
+  readonly [definition]: ServiceDefinition & Unit<T, false>[typeof definition]
   onInitError<E extends Error>(
     type: ErrorClass<E>,
     callback: ErrorCallback<E, unknown>

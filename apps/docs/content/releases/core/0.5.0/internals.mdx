@@ -1,17 +1,213 @@
 ---
 title: Under the hood
-description: How 0.5.0 plans dependencies, keys its cache, and closes resources.
+description: Follow the core from unit definitions and scope lookup to execution, recovery, and cleanup.
 order: 50
 ---
 
+The public API builds a graph first and evaluates it later. The reusable graph
+describes dependencies; the container owns shared inputs and global services;
+each resolution owns its evaluation cache and local services.
+
 <ResolutionPipeline />
 
-1. **Plan.** The resolver walks the dependency graph, checks for cycles, and
-   records which tokens each unit reads directly or through its dependencies.
-2. **Evaluate.** The nearest scope provides each binding. The cache keys task
-   executions by the task and the effective binding objects. Reusing a binding
-   object in another scope can reuse the pending execution, value, or failure.
-3. **Clean up.** Local services close after the resolution, even on failure.
-   Global services close with the container after active resolutions finish.
+## 1. Describe the graph
 
-The [API reference](../api/) contains the public types and functions for this release.
+Each unit carries an internal descriptor under a symbol. The descriptor records
+its kind, diagnostic label, and whether it produces a synchronous value. Task
+and service descriptors also hold the edges declared in `using` and the callbacks
+that will run later.
+
+- A **token** identifies an input. It has no factory.
+- A **task** computes a value from its declared dependencies.
+- A **service** initializes a resource from its dependencies and defines how to dispose it.
+- A **scope wrapper**, returned by `withBindings()`, evaluates an existing unit
+  with a child scope. It preserves that unit's result type and sync mode.
+
+Task and service definitions capture their own dependency keys when created,
+including symbols. Registering bindings on a container or creating a scope
+wrapper validates and installs those bindings immediately. Calling
+`container.resolve(unit, options)` only prepares a `Result`; bindings supplied
+in those resolution options are installed when `.get()` runs. That call plans
+the graph, then evaluates it with a fresh cache. Calling it again repeats the
+evaluation, even on the same `Result`.
+
+## 2. Identify tokens, bindings, and defaults
+
+There are two distinct identities involved in a binding:
+
+| Identity | Created by | Used for |
+| --- | --- | --- |
+| Token identity | `createToken()` | Looking up the token in each scope's map. Two tokens with the same label or default remain independent. |
+| Binding identity | `Token.bind(value)` | Distinguishing effective inputs in the evaluation cache. It is the binding object itself. |
+
+`withTag()` returns a labeled copy without changing the token identity or the
+defaults. `default(value)` also preserves the token identity, but it creates
+a new variant default with its own cache identity. Calling `default()` again
+replaces that variant's fallback; it does not stack fallbacks. The base default
+from `createToken(value)` stays available on the original token and is carried
+by its variants. Neither `withTag()` nor `default()` widens the type accepted
+by `bind()`.
+
+```ts
+const Locale = createToken('en').withTag('locale')
+const French = Locale.default('fr')
+const German = French.default('de')
+
+await resolve(Locale) // 'en'
+await resolve(French) // 'fr'
+await resolve(German) // 'de'
+await resolve(German, { bindings: [Locale.bind('ja')] }) // 'ja'
+```
+
+The binding created from `Locale` also satisfies `German` because they share a
+token identity. In the same scope, `[Locale.bind('en'), French.bind('fr')]`
+throws `DuplicateBindingError`: two variants of the same token still represent
+the same input. Creating independent tokens with `createToken()` would make
+those two bindings legal.
+
+## 3. Follow a binding through scopes
+
+Scopes are maps linked to their parents. The container's map is the outermost
+one. A resolution can add a child map for its own bindings; a `withBindings()`
+wrapper adds another map around only its wrapped unit. When a token is read,
+the resolver walks outward until it finds an entry for the token identity.
+It never overwrites the parent map when a child shadows one of its entries.
+
+| Situation | Result |
+| --- | --- |
+| A branch and the container both bind `Locale` | The branch value wins inside the wrapper. A sibling outside it still sees the container value. |
+| A branch binds a different token | Lookup continues outward for `Locale`. |
+| No scope binds `Locale` | The variant default wins over the base default. Without either, lookup throws `MissingBindingError`. |
+| A binding explicitly contains `undefined` or `null` | The binding wins. Lookup checks whether the entry exists, independently of its value. |
+| `createToken<T>()` versus `createToken(undefined)` | The first has no base default; the second has one that returns `undefined`. |
+
+Each supplied binding retains the identity created by `bind()`. The same
+object installed in the container and a branch therefore means the same
+effective input. A separately created binding that holds the same string or
+even the same object is a different input. Changing a mutable object in place
+does not change its binding identity; use a new binding or a new resolution if
+you need the computation to run again.
+
+## 4. Plan dependencies before evaluating anything
+
+The planner walks the graph depth-first. A unit encountered again while it is
+on the current path is a cycle, so the planner throws `CycleError` with the
+path's labels. Reaching the same unit from a different branch is valid. Its
+completed plan is reusable through a `WeakMap` keyed by the unit.
+
+For each unit, the plan includes the token descriptors it needs, the depth of
+its service dependencies, and whether any local service is reachable. These
+are **static** dependencies: if `using` includes a token, that token matters
+even when the factory later chooses not to read the corresponding value.
+
+- A token contributes its own descriptor. A task or service collects the
+  requirements of its dependencies, including transitive ones.
+- A scope wrapper removes requirements it supplies itself from the plan it
+  exposes to its parent. If a sibling still reads the same token, the parent
+  keeps that sibling's requirement.
+- A global service's token requirements do not flow into a consumer's local
+  cache key. Its initialization begins in the container's scope, not the
+  requesting scope. Containers that register global services use a planner
+  aware of those registrations.
+
+For example, if a global `Database` reads `Region`, a request-level
+`Region.bind('eu')` can affect a local formatting task but not the global
+`Database`. Register the container's `Region` binding to configure the shared
+database. If a consumer also reads `Region` directly, its own cache still
+distinguishes the request-level binding.
+
+## 5. Cache and evaluate units
+
+Each resolution creates a `WeakMap` keyed by the actual task or service
+object. From that entry, the evaluator walks a tree of maps keyed by the
+effective binding identities, in the order recorded by the plan. Tokens
+with no effective entry are represented by a shared missing-binding marker.
+Defaults carry identities too, so an explicit binding with the same value
+as a default does not hit the default's cache entry.
+
+```ts
+const Name = createToken<string>()
+const shared = Name.bind('John')
+const Read = createTask({ using: { name: Name }, factory: ({ name }) => name })
+const Greeting = createTask({
+  using: {
+    first: withBindings(Read, [shared]),
+    second: withBindings(Read, [shared]),
+    third: withBindings(Read, [Name.bind('John')]),
+  },
+  factory: ({ first, second, third }) => [first, second, third],
+})
+
+await resolve(Greeting) // ['John', 'John', 'John']; Read runs twice
+```
+
+The first two branches share a cache entry; the third uses a new binding. If
+`Read` also depended on another task reading a different token, **both**
+effective bindings would need to match to share the result. In contrast,
+binding an unused token has no effect. Two separate `createTask()` calls
+never share a task cache entry just because they use the same factory.
+
+On a cache miss, dependencies are evaluated in their recorded property-key
+order and placed into an object without a prototype. `createTask()` and
+service initialization await asynchronous dependencies before receiving their
+inputs. `createSyncTask()` receives those dependencies as the same promises
+cached by the resolver. A promise that belongs to a synchronous unit, such
+as a token holding a promise, is passed through as a value in either kind of
+factory. Service graphs require an async container, but may contain sync
+tasks.
+
+Sync task values and thrown errors occupy cache entries directly. Async
+tasks store their promise when started, so later consumers can share pending
+work as well as its eventual result or rejection. A missing token stops the
+factory that directly declares it; an async consumer awaiting that failed
+task also stops unless a mapper recovers the error. A sync consumer given
+the rejected promise can handle it itself, or ignore it. A rejected promise
+it ignores does not turn a successful sync return into a throw.
+
+## 6. Propagate or recover a failure
+
+Thrown factory and service initialization errors are normally wrapped in
+`ExecutionError` with the original thrown value as its cause. Errors already
+derived from `ExciloneError` pass through. Error mappers match the original
+value for wrappers created by Excilone. The matcher walks the prototype
+chain from the most specific class outward, then tries a catch-all. A mapper
+can return a replacement or throw a new failure for an outer boundary.
+Registering another mapper for the same class replaces the earlier one on
+that variant; it does not change the mapping on the original task or result.
+
+`task.mapError()` creates a variant that shares the **original execution**,
+including its failure. The variant has a separate cache entry for its own
+recovery result or error. A sibling that uses the unmodified task therefore
+still sees the original failure; it never gets the variant's fallback. A
+`Result.mapError()` handles failures that escape the graph and affects only
+that prepared result. This boundary does not catch container shutdown or
+disposal errors.
+
+## 7. Track resource ownership and disposal
+
+A local service initializes once per effective binding combination in the
+resolution. A global service is registered by **service object** and stored
+in the container's registry by that identity. Multiple resolutions can
+await the same pending global initialization. If it fails, that promise
+is evicted from the global registry so a later resolution can retry; a
+resolution that already cached the failed lookup keeps it for that call.
+Register the exact service variant you use. The planner rejects global
+services that depend, even indirectly, on unregistered local services.
+
+Once `init` succeeds, the owner records the disposer and the instance.
+Before `.get()` settles, the local lifecycle waits for work the resolver
+has already started, even if it took a sync path that did not await it. It
+then closes acquired services deepest dependency-chain first, using reverse
+acquisition order for ties. A failed `init` does not register a disposer.
+If you acquired part of a resource before `init` rejected, release that part
+inside `init`. Work started independently of the graph is not tracked; await
+it before returning or do not let it use a local service.
+
+`container.close()` stops new resolutions immediately, waits for active
+ones, clears the global instance cache, and disposes the container's acquired
+services. Repeated calls share the same closing promise; `await using`
+delegates to it. Service error observers can observe initialization and
+disposal failures but cannot recover either. Initialization failures can
+still be handled by task or result mappers. Failed disposers do not stop
+other disposers: multiple disposal failures become an `AggregateError`, and
+a resolution plus cleanup failure becomes a `SuppressedError` preserving both.

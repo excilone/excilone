@@ -4,28 +4,89 @@ description: Isolate branch inputs and reuse work by binding identity.
 order: 20
 ---
 
-A container can supply shared bindings. Each resolution can override them,
-and `withBindings()` can override them again for one branch. The nearest
-binding wins, and binding the same token twice *in one scope* is an error.
+A **container** is a reusable place to resolve units. It holds shared inputs
+and can own [global services](../services/), but each resolution has its own
+task cache. A web app, for example, can create one container for the whole
+process and still supply different inputs for every request.
+
+## Start with shared inputs
+
+Say most readers use UTC. Give the container a global binding so callers
+don't have to pass it every time. A request can override it for just one
+resolution:
 
 ```ts
-const container = createContainer({ bindings: [Locale.bind('en')] })
-const localized = withBindings(RenderPage, [Locale.bind('fr')])
-const page = await container.resolve(localized).get()
+import { createContainer, createTask, createToken, withBindings } from '@excilone/core'
+
+const TimeZone = createToken<string>().withTag('time zone')
+const Report = createTask({
+  using: { zone: TimeZone },
+  factory: ({ zone }) => `Activity report (${zone})`,
+})
+
+const container = createContainer({ bindings: [TimeZone.bind('UTC')] })
+const tokyoReport = container.resolve(Report, {
+  bindings: [TimeZone.bind('Asia/Tokyo')],
+})
+
+await tokyoReport.get() // 'Activity report (Asia/Tokyo)'
+await container.resolve(Report).get() // 'Activity report (UTC)'
 ```
 
-`container.resolve()` prepares a `Result`; `.get()` starts a new resolution.
-A container can serve concurrent requests without sharing their task caches.
-Register intentionally shared resources as [global services](../services/).
+`container.resolve()` prepares a `Result`. Nothing runs until `.get()` is
+called, and calling `.get()` again starts a fresh resolution. The Tokyo
+binding shadows UTC for that operation without changing the container.
+Concurrent requests use the same shared inputs unless they override them,
+and never see one another's request bindings or task results.
+
+A global binding is simply a value available across resolutions of **that
+container**. It does not turn tasks that read it into singletons or take
+ownership of the value. If the value is a resource that needs to be opened
+and closed by the container, use a global service instead.
+
+## Override an input for one branch
+
+A request might render its report twice, once in the reader's time zone and
+once in UTC for the audit log. Both branches can use the same task:
+
+```ts
+const Reports = createTask({
+  using: {
+    reader: Report,
+    audit: withBindings(Report, [TimeZone.bind('UTC')]),
+  },
+  factory: ({ reader, audit }) => ({ reader, audit }),
+})
+
+await container.resolve(Reports, {
+  bindings: [TimeZone.bind('Asia/Tokyo')],
+}).get()
+// { reader: 'Activity report (Asia/Tokyo)', audit: 'Activity report (UTC)' }
+```
+
+`withBindings()` gives just the wrapped unit and its dependencies a child
+scope. It doesn't change what `reader` sees. Excilone looks for the nearest
+binding: first the branch, then the request, then the container. Defaults
+are only consulted if none of those scopes bound the token, with the
+[variant default](../tasks-and-tokens/#give-callers-a-useful-default) taking
+precedence over the base default. Binding a token twice in one scope is an
+error; placing bindings in different scopes is how you deliberately shadow
+an earlier value.
 
 ## Cache by identity, not by value
 
-Excilone reuses a task result if the task and its **effective binding objects**
-are the same, including bindings consumed transitively. Two `bind('John')`
-calls produce different objects even though the strings are equal. Reinstalling
-the same binding object in a different branch can reuse the result.
+In the example, `Report` runs twice because the branches have different
+effective bindings. If they both see the same binding **object**, the task
+can reuse its result even when the scopes themselves are different. That
+means saving the object returned by `bind()` and passing it to both branches.
+Calling `bind('UTC')` twice creates two objects: the strings match, but the
+executions remain separate.
 
 <BindingLab />
 
-A binding that no dependency reads does not affect the cache key. Returning to
-a parent scope lets you reuse the original combination after a branch override.
+Bindings only matter for the tokens a task needs, including those read by
+its dependencies. Changing the reader's time zone doesn't affect a title
+task with no token dependencies. Nor does a branch override discard the
+result already cached in the parent scope: a later reader with the original
+binding can still reuse it. See [Under the hood](../internals/) for how Excilone
+determines which bindings count.

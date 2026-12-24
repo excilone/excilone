@@ -4,40 +4,81 @@ description: Name dependencies, infer their types, and configure token defaults.
 order: 10
 ---
 
-A **unit** is something the resolver understands. A **task** describes work and
-its dependencies. A **token** is a typed input. A [service](../services/) is a
-resource with an initialization and cleanup lifecycle.
+A **task** describes work that Excilone can run. A **token** names an input that
+the caller can supply when that work runs. Both are units, so a task can consume
+another task and a token through the same `using` object. A [service](../services/)
+is another kind of unit, for resources that need initialization and cleanup.
 
-## Describe your dependencies
+## Leave the input open
 
-`using` maps property names to units. The factory receives an object with those
-same keys, and TypeScript infers each value.
+Suppose a report can be prepared for different time zones. Its title doesn't
+depend on the time zone, but the text shown to the reader does. Declare the
+time zone once and let each caller decide which value to use:
 
 ```ts
-const DisplayName = createTask({
-  using: { user: User, locale: Locale },
-  factory: ({ user, locale }) => formatName(user, locale),
+import { createTask, createToken, resolve } from '@excilone/core'
+
+const TimeZone = createToken<string>().withTag('time zone')
+const Title = createTask(() => 'Activity report')
+
+const Report = createTask({
+  using: { title: Title, zone: TimeZone },
+  factory: ({ title, zone }) => `${title} (${zone})`,
 })
+
+const Tokyo = TimeZone.bind('Asia/Tokyo')
+await resolve(Report, { bindings: [Tokyo] }) // 'Activity report (Asia/Tokyo)'
 ```
 
-Use `createTask()` for async graphs: it awaits its async dependencies. A
-`createSyncTask()` receives an async dependency as a promise, regardless of
-which container resolves it. Promise values from sync units, such as
-`createToken<Promise<T>>()`, are passed to a consumer as declared.
+`createToken()` creates a typed input, not a mutable slot that holds the
+current time zone. Calling `bind()` makes a separate object pairing that
+token with a value. Nothing changes until the binding is supplied to a
+[scope](../scopes/). You can keep the same token and `Report` task for the life
+of the application, while each request supplies different bindings. Those
+bindings are visible only within their resolution. When it ends, there's
+nothing to reset or dispose on the token.
 
-## Choose how inputs are supplied
+The names in `using` become the names in your factory: `zone` is a `string`,
+and `title` is the string returned by `Title`. An async `createTask()` waits
+for async dependencies before passing them in. Use `createSyncTask()` when
+the factory must run synchronously; it receives an async dependency as a
+promise rather than waiting for it.
+
+## Give callers a useful default
+
+Not every input needs to be supplied on every call. For a retry policy, a
+base default is a useful starting point. A particular task can opt into a
+different fallback without changing the original token:
 
 ```ts
 const Retries = createToken(3).withTag('retries')
 const AutomaticRetries = Retries.default('automatic' as const)
 
-await resolve(Retries) // 3
-await resolve(AutomaticRetries) // 'automatic'
+await resolve(Retries) // 3, with a resolved type of number
+await resolve(AutomaticRetries) // 'automatic', with a type of number | 'automatic'
 await resolve(AutomaticRetries, { bindings: [Retries.bind(5)] }) // 5
 ```
 
-The lookup order is **nearest binding → variant default → base default**.
-`default()` changes only the variant and replaces its previous default;
-`bind()` still accepts the original token type. Calling `createToken()` with
-no argument leaves the token without a base default. Passing `undefined`
-explicitly gives it a valid default, as does passing `null`.
+These two variants still look up the same token, so a binding for either
+overrides both. `default()` changes what the variant can resolve to when no
+binding exists; `bind()` still only accepts a `number`. Calling `default()`
+again replaces the previous fallback on the new variant. A tag is only used
+for diagnostics and does not affect lookup.
+
+A binding takes precedence even if it explicitly supplies `null` or
+`undefined`, provided the token accepts that type. Both values are also valid
+defaults: `createToken(undefined)` explicitly supplies one, whereas
+`createToken()` does not. If a required token has neither a binding nor a
+default, Excilone raises `MissingBindingError` when the token is resolved.
+
+## Share the work that stays the same
+
+When multiple parts of a resolution need `Title`, they share its work; it has
+no token dependencies. `Report` depends on `TimeZone`, so resolving it twice
+inside the same graph can reuse its result when both branches see the same
+binding, or run it twice if one branch sees a different binding. This holds
+even if the token is read by a dependency several steps below the task.
+
+That reuse is limited to one resolution. A new call to `resolve()` can run
+both tasks again. See [Bindings and scopes](../scopes/) for how to share
+inputs between calls while keeping their executions separate.

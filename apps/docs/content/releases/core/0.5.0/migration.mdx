@@ -1,0 +1,14 @@
+---
+title: Migration from 0.4
+description: Update dependencies, token labels, and container calls for 0.5.0.
+order: 60
+---
+
+- Replace `using: [User.as('user')]` with `using: { user: User }`.
+- Pass `Token.bind(value)` to a container, a resolution, or `withBindings(unit, [binding])`.
+- Use `container.resolve(unit).get()` to execute a prepared resolution.
+- Use `createToken<T>().withTag('name')` for a label without a default.
+- Use `mapError()` on a task or on the prepared `Result` to recover from failures.
+
+See the [package changelog](https://github.com/excilone/excilone/blob/%40excilone/core%400.5.0/packages/core/CHANGELOG.md)
+for the release history.

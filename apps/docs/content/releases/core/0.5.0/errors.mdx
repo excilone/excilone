@@ -1,0 +1,88 @@
+---
+title: Error recovery
+description: Control where failures are recovered and which error handler runs.
+order: 30
+---
+
+Where you handle an error determines what the rest of the graph sees. A
+stock lookup, for example, probably shouldn't report `0` when the inventory
+service is unreachable: zero is a valid answer that callers may act on.
+Instead, let the lookup fail and decide what to show where you use it.
+
+## Prepare the result before running it
+
+`container.resolve(unit)` returns a `Result`: a deferred resolution you can
+configure before starting the work. Calling `mapError()` returns a new
+`Result` with a recovery rule, leaving the original unchanged. Nothing runs
+until `.get()`.
+
+```ts
+import { createContainer, createTask } from '@excilone/core'
+
+class StockUnavailable extends Error {}
+
+const ReadStock = createTask((): number => {
+  throw new StockUnavailable('Inventory service is unreachable')
+})
+
+const container = createContainer()
+const stock = container.resolve(ReadStock)
+const forDisplay = stock.mapError(StockUnavailable, () => ({
+  status: 'unavailable' as const,
+}))
+
+const quantity = await forDisplay.get()
+// number | { status: 'unavailable' }; here, { status: 'unavailable' }
+```
+
+The fallback describes what happened without pretending to be a quantity.
+Another caller can use `stock.get()` without that recovery rule and handle
+the rejection differently. Each `.get()` runs a fresh resolution, so a later
+call can succeed if the inventory service is back.
+
+## Let the consumer decide
+
+`ReadStock` has no handler of its own. If another task depends on it, the
+failure reaches that task before its factory runs. A task that knows how to
+present an unavailable quantity can recover locally:
+
+```ts
+const StockLabel = createTask({
+  using: { stock: ReadStock },
+  factory: ({ stock }) => `${stock} in stock`,
+}).mapError(StockUnavailable, () => 'Stock temporarily unavailable')
+
+await container.resolve(StockLabel).get() // 'Stock temporarily unavailable'
+```
+
+The label's fallback doesn't alter `ReadStock`. A sibling task that
+expects a quantity still sees the failure and can handle it in its own way.
+Inside a resolution, Excilone caches the original task's failure for the
+effective bindings and stores each mapped variant's recovery separately.
+
+If neither the failing unit nor a consuming task has a handler that can
+recover the error, it keeps propagating toward the `Result`. If no matching
+handler is registered there, `.get()` rejects on an async container. A
+synchronous `.get()` throws. Most errors thrown by a factory reach the
+caller as an `ExecutionError`, with the original value in `cause`. A typed
+mapper can nevertheless match the underlying error, as `StockUnavailable`
+does above. Errors raised by Excilone itself, such as `MissingBindingError`,
+keep their own type.
+
+## Match the errors you can recover
+
+Prefer a handler for a specific failure you understand over a catch-all that
+turns programming or configuration errors into apparently successful results.
+If you register both `StockUnavailable` and `Error` on the same boundary, the
+more specific class wins, regardless of the registration order. Use a
+catch-all `mapError(error => ...)` when that boundary can deliberately handle
+anything that reaches it, including values that aren't `Error` instances.
+If a mapper throws instead of returning a replacement, the new error
+continues to the next outer boundary.
+
+Recover in a task when its fallback makes sense for every consumer of that
+variant. Recover on a `Result` when the policy belongs to the caller, such as
+the response to a request. A [service](../services/) can observe its own
+initialization failure without suppressing it, so a consuming task can still
+recover. Disposal failures are reported separately, outside `Result.mapError()`;
+handle them where you await the operation or close the container.

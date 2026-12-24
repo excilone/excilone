@@ -1,3 +1,4 @@
+/** Base class for errors raised by Excilone. */
 export class ExciloneError extends Error {
   constructor(message: string) {
     super(`[Excilone]: ${message}`)
@@ -5,6 +6,7 @@ export class ExciloneError extends Error {
   }
 }
 
+/** A dependency cycle was found while planning a resolution. */
 export class CycleError extends ExciloneError {
   constructor(path: string[]) {
     const chain = path.join(' -> ')
@@ -13,6 +15,7 @@ export class CycleError extends ExciloneError {
   }
 }
 
+/** More than one binding for the same token was supplied in one scope. */
 export class DuplicateBindingError extends ExciloneError {
   constructor(tokenKey: string) {
     super(`Multiple bindings for token "${tokenKey}" in the same scope`)
@@ -20,6 +23,7 @@ export class DuplicateBindingError extends ExciloneError {
   }
 }
 
+/** A token was resolved without an applicable binding or default. */
 export class MissingBindingError extends ExciloneError {
   constructor(tokenKey: string) {
     super(`No binding found for token "${tokenKey}"`)
@@ -27,6 +31,7 @@ export class MissingBindingError extends ExciloneError {
   }
 }
 
+/** A unit failed during execution. The original thrown value is available as cause. */
 export class ExecutionError extends ExciloneError {
   constructor(unitKey: string, originalError: unknown) {
     super(
@@ -37,6 +42,7 @@ export class ExecutionError extends ExciloneError {
   }
 }
 
+/** A graph with services was requested through a synchronous container. */
 export class SyncServiceResolutionError extends ExciloneError {
   constructor() {
     super('Services must be resolved through an async container')
@@ -44,6 +50,7 @@ export class SyncServiceResolutionError extends ExciloneError {
   }
 }
 
+/** A registered global service depends on an unregistered service. */
 export class GlobalServiceDependencyError extends ExciloneError {
   constructor(label: string) {
     super(
@@ -53,6 +60,7 @@ export class GlobalServiceDependencyError extends ExciloneError {
   }
 }
 
+/** A resolution was requested after the container began shutting down. */
 export class ContainerClosedError extends ExciloneError {
   constructor() {
     super('The container is closing or closed')

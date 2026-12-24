@@ -1,0 +1,4 @@
+/.generated/
+/.source/
+/.tanstack/
+/src/routeTree.gen.ts

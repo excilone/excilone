@@ -1,0 +1,17 @@
+---
+title: Migration from 0.4
+description: Move from positional dependencies and global handlers to the current API.
+order: 60
+---
+
+| Before | Now |
+| --- | --- |
+| `using: [User.as('user')]` | `using: { user: User }` |
+| Bind tokens through dependency units | Pass bindings to `resolve()` or `withBindings()` |
+| `container.get(task)` | `container.resolve(task).get()` |
+| `createToken<T>('label')` | `createToken<T>().withTag('label')` |
+
+`Token.bind()` returns a binding object. Reuse that object when several scopes
+should share a cached task result. A new call to `bind()` creates a new identity.
+Use `Task.mapError()` to recover locally or map the deferred `Result` before
+calling `.get()` for recovery at the resolution boundary.

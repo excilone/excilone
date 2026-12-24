@@ -1,0 +1,45 @@
+---
+title: Services
+description: Manage lazy resources as local or global units.
+order: 40
+---
+
+`createService()` declares an `init` callback with typed dependencies and a
+`dispose` callback that receives the initialized instance. Initialization is
+lazy: registration alone does not open a resource.
+
+```ts
+const Database = createService({
+  using: { config: DatabaseConfig },
+  init: ({ config }) => connect(config.url),
+  dispose: (db) => db.close(),
+})
+
+await using container = createContainer({
+  bindings: [DatabaseConfig.bind(config)],
+  services: [Database],
+})
+
+const users = await container.resolve(FindUsers).get()
+```
+
+## Choose a lifetime
+
+| Local | Global |
+| --- | --- |
+| Shared within one resolution per binding combination | Shared across resolutions in one container |
+| Uses the requesting scope's bindings | Uses the container's bindings |
+| Closed before `.get()` settles | Closed by `container.close()` or `await using` |
+
+A local resource must not be used after `.get()` settles. A global service may
+depend on another registered global service, but not on a local one.
+
+<ServiceLab />
+
+## Observe failures
+
+`onInitError()` and `onDisposeError()` observe failures without changing the
+instance. A task can recover a failed initialization. A failed `init` does not
+call its disposer, so roll back any partially acquired resources inside `init`.
+Other acquired resources still close in reverse dependency order. A failed
+disposer does not prevent the remaining cleanup.

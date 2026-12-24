@@ -45,7 +45,7 @@ await container.resolve(Increment).get() // 1
 await container.resolve(Increment).get() // 2
 ```
 
-See the [documentation](https://excilone.github.io/excilone/docs/core/) for the
+See the [documentation](https://docs.excilone.net/docs/core/) for the
 guides, interactive examples, and API reference.
 
 ## License

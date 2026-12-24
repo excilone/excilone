@@ -8,9 +8,9 @@ within a scope, and manage resources across resolutions.
 
 ## Packages
 
-| Package | Description | Documentation |
-| --- | --- | --- |
-| [`@excilone/core`](./packages/core) | Tasks, tokens, containers, and services. | [Guide and API reference](https://excilone.github.io/excilone/docs/core/) |
+| Package | Description | Documentation                                                   |
+| --- | --- | --------------------------------------------------------------- |
+| [`@excilone/core`](./packages/core) | Tasks, tokens, containers, and services. | [Guide and API reference](https://docs.excilone.net/docs/core/) |
 
 Install the core package with `npm install @excilone/core`. The guide includes
 worked examples, interactive demonstrations, and an explanation of the

@@ -32,8 +32,9 @@ await resolve(Greetings, { bindings: [Name.bind('World')] })
 The nearest binding wins. Two bindings for the same token in one scope are an
 error. During a resolution each task runs once per combination of binding
 identities it uses, including tokens used transitively. Unrelated bindings do
-not invalidate a task. Installing another binding creates a new identity even
-when the value is identical, and returning to a parent scope reuses its entry.
+not invalidate a task. Each call to `Token.bind()` creates a distinct binding
+even when the value is identical. Reusing the same binding object across
+scopes reuses the cached entry within that resolution.
 
 `createTask` awaits async dependencies before passing them to its factory.
 `createSyncTask` receives those dependencies as promises, regardless of which

@@ -10,7 +10,7 @@ resolving a task, or locally for a branch of the dependency graph.
 ```ts
 import { createTask, createToken, resolve, withBindings } from '@excilone/core'
 
-const Name = createToken<string>('name')
+const Name = createToken<string>().withTag('name')
 
 const Greeting = createTask({
   using: { name: Name },
@@ -41,15 +41,27 @@ scopes reuses the cached entry within that resolution.
 container resolved the graph. If a sync task or a token supplies a promise as
 its value, that promise remains intact when injected into a factory.
 
-Use `Token.default(value)` to supply a value only when no binding exists:
+Pass a value to `createToken(value)` to set the token's base default and infer
+its binding type. Use `Token.default(value)` to override the base default for
+one variant when no binding exists:
 
 ```ts
-const Retries = createToken<number>().default('automatic' as const)
-const retries = await resolve(Retries) // number | 'automatic'
+const Retries = createToken(3).withTag('retries')
+const AutomaticRetries = Retries.default('automatic' as const)
+
+await resolve(Retries) // number; returns 3 without a binding
+await resolve(AutomaticRetries) // number | 'automatic'; returns 'automatic' without a binding
 ```
 
-The default widens the resolved type without changing which values can be
-bound. An explicit binding still wins, including a binding to `undefined`.
+An explicit binding wins over the latest variant default, which wins over the
+base default. A variant default widens the resolved type without changing
+which values can be bound. `null` and `undefined` are valid default and binding
+values; `createToken(undefined)` has a default, whereas `createToken<T>()` does
+not. With no binding or default, resolution throws `MissingBindingError`.
+
+To label a token without a base default, replace `createToken<T>('tag')` with
+`createToken<T>().withTag('tag')`. The argument to `createToken()` is now always
+the base default.
 
 ## Container bindings
 

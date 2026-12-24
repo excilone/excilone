@@ -147,7 +147,7 @@ describe('Task error handlers', () => {
   })
 
   it('caches missing-token recovery separately from a supplied binding', () => {
-    const Token = createToken<number>('number')
+    const Token = createToken<number>().withTag('number')
     const handler = vi.fn(() => 'missing')
     const Dependency = createSyncTask({
       using: { value: Token },

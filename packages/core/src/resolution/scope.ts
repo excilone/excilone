@@ -14,5 +14,5 @@ export function findBinding(
     const binding = current.bindings.get(token.identity)
     if (binding) return binding
   }
-  return token.fallback
+  return token.fallback ?? token.baseFallback
 }

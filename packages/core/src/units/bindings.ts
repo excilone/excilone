@@ -7,6 +7,7 @@ const bindingToken: unique symbol = Symbol.for('@excilone/core:binding-token')
 export interface Token<T, D = never> extends Unit<T | D, true> {
   bind(value: T): Binding<T>
   default<V>(value: V): Token<T, V>
+  withTag(tag: string): Token<T, D>
 }
 
 export interface Binding<T = unknown> {
@@ -19,12 +20,15 @@ export interface InstalledBinding {
   readonly value: unknown
 }
 
-export function createToken<T>(tag?: string): Token<T> {
+export function createToken<T>(): Token<T>
+export function createToken<T>(value: T): Token<T>
+export function createToken<T>(...args: [] | [value: T]): Token<T> {
   return createTokenUnit({
     kind: 'token',
-    label: tag ?? 'Token',
+    label: 'Token',
     sync: true,
     identity: Symbol(),
+    baseFallback: args.length === 0 ? undefined : { identity: Symbol(), value: args[0] },
   })
 }
 
@@ -36,6 +40,9 @@ function createTokenUnit<T, D>(token: TokenDefinition): Token<T, D> {
     },
     default(value) {
       return createTokenUnit({ ...token, fallback: { identity: Symbol(), value } })
+    },
+    withTag(tag) {
+      return createTokenUnit({ ...token, label: tag })
     },
   })
 }

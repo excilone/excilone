@@ -5,6 +5,7 @@
     "description": "Typed dependency graphs, scoped caching, and resource lifecycles.",
     "directory": "packages/core",
     "firstVersion": "0.5.0",
+    "legacyInternalMembers": ["[bindingToken]", "[definition]"],
     "entryPoints": {
       "src/index.ts": "@excilone/core",
       "src/errors.ts": "@excilone/core/errors"

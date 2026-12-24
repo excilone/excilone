@@ -36,6 +36,13 @@ for (const { url } of guides) {
     /This page was not found/,
     `Wrong page prerendered for ${url}`
   )
+  if (url.includes('/api/')) {
+    assert.doesNotMatch(
+      body,
+      /href="[^"]*\/(?:node_modules|\.\.)\/[^"]*"/,
+      `An API source link points outside the package: ${url}`
+    )
+  }
 }
 
 for (const [page, body] of html) {

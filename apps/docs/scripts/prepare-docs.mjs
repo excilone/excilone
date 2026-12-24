@@ -4,7 +4,7 @@ import { join, posix, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import matter from 'gray-matter'
 import { gte, rcompare, valid } from 'semver'
-import { Application } from 'typedoc'
+import { Application, Converter, ReflectionKind } from 'typedoc'
 
 const appDir = fileURLToPath(new URL('../', import.meta.url))
 const repository = resolve(appDir, '../..')
@@ -126,6 +126,7 @@ async function apiFiles(pkg, ref, version) {
       name: `${pkg.name} API`,
       readme: 'none',
       excludeInternal: true,
+      excludeExternals: true,
       disableGit: true,
       basePath: join(source, pkg.directory),
       sourceLinkTemplate: `${github}/blob/${ref}/${pkg.directory}/src/{path}#L{line}`,
@@ -134,6 +135,15 @@ async function apiFiles(pkg, ref, version) {
       useCodeBlocks: true,
       out,
     })
+    if (version !== 'next' && (pkg.legacyInternalMembers?.length ?? 0) > 0) {
+      // Older tags predate the @internal annotations on these symbol keys.
+      const internal = new Set(pkg.legacyInternalMembers)
+      app.converter.on(Converter.EVENT_RESOLVE_BEGIN, ({ project }) => {
+        for (const property of project.getReflectionsByKind(ReflectionKind.Property)) {
+          if (internal.has(property.name)) project.removeReflection(property)
+        }
+      })
+    }
     const project = await app.convert()
     if (!project || app.logger.hasErrors())
       throw new Error(`TypeDoc failed for ${pkg.name} ${version}`)

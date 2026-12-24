@@ -8,14 +8,21 @@ Excilone resolves a graph of dependencies for one operation. Define what each un
 needs; the resolver supplies those inputs, reuses work, and closes local resources
 when the operation finishes.
 
+## Requirements
+
+- **Node.js 24 or later.** The package exposes both ESM and CommonJS entry points.
+- **JavaScript or TypeScript.** TypeScript is optional; the package includes
+  declarations and is checked with TypeScript 6.0. The examples use ESM
+  `import` and top-level `await`. In CommonJS, put `await` inside an async function.
+
 ## Install
 
 ```sh
-pnpm add @excilone/core
+npm install @excilone/core
 ```
 
-The package targets Node.js 24 or later. The examples in `next` describe the
-repository build; switch to the stable documentation when working from npm.
+This installs the published package. The `next` examples describe the repository
+build; switch to the matching stable documentation when working from npm.
 
 ## Your first graph
 

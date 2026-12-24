@@ -3,7 +3,7 @@
 Typed dependency injection for JavaScript and TypeScript.
 
 ```sh
-pnpm add @excilone/core
+npm install @excilone/core
 ```
 
 ## Tasks and inputs

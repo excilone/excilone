@@ -62,7 +62,7 @@ function Home() {
               </DocLink>
             </div>
             <div className="install-line">
-              <span aria-hidden="true">$</span> <code>pnpm add @excilone/core</code>
+              <span aria-hidden="true">$</span> <code>npm install @excilone/core</code>
             </div>
           </div>
           <DependencyGraph />

@@ -12,7 +12,7 @@ within a scope, and manage resources across resolutions.
 | --- | --- | --- |
 | [`@excilone/core`](./packages/core) | Tasks, tokens, containers, and services. | [Guide and API reference](https://excilone.github.io/excilone/docs/core/) |
 
-Install the core package with `pnpm add @excilone/core`. The guide includes
+Install the core package with `npm install @excilone/core`. The guide includes
 worked examples, interactive demonstrations, and an explanation of the
 resolver. Use the package's version selector to switch between the published
 release and `next`.

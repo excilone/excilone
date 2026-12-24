@@ -7,8 +7,17 @@ order: 0
 This documentation targets `@excilone/core` **0.5.0**. The release supports
 named dependencies, scoped token bindings, lazy services, and deferred results.
 
+## Requirements
+
+- **Node.js 24 or later.** The release supports ESM and CommonJS.
+- **JavaScript or TypeScript.** TypeScript is optional. Type declarations ship
+  with the package and were checked with TypeScript 6.0. The examples use ESM
+  `import` and top-level `await`. In CommonJS, put `await` inside an async function.
+
+## Install
+
 ```sh
-pnpm add @excilone/core@0.5.0
+npm install @excilone/core@0.5.0
 ```
 
 ## Run a task

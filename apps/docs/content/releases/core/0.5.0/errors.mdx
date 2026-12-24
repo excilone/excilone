@@ -1,0 +1,28 @@
+---
+title: Error recovery
+description: Control where failures are recovered and which error handler runs.
+order: 30
+---
+
+Use `mapError()` on a task when the fallback is valid for its consumers. Use
+`mapError()` on a `Result` when only the calling operation should recover.
+
+```ts
+const SafeCount = Count.mapError(RangeError, () => 0)
+const result = container.resolve(SafeCount).mapError(() => null)
+const count = await result.get()
+```
+
+## Matching and propagation
+
+- At each boundary, the nearest matching error class wins, independent of registration order.
+- A catch-all mapper runs only if no class matches, including for non-`Error` values.
+- A mapper receives the underlying failure. If the mapper throws, its error can reach an outer boundary.
+
+The original task execution, including a failure, is cached for the current
+binding combination. A mapped variant caches its own recovery separately;
+an unmapped reader still sees the original error. A new `.get()` starts a
+new resolution and can retry the operation.
+
+Service initialization failures can reach task mappers. Service disposal
+failures are reported separately, outside `Result.mapError()`.

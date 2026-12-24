@@ -1,0 +1,45 @@
+---
+title: Getting started
+description: Resolve your first typed dependency graph with Excilone.
+order: 0
+---
+
+Excilone resolves a graph of dependencies for one operation. Define what each unit
+needs; the resolver supplies those inputs, reuses work, and closes local resources
+when the operation finishes.
+
+## Install
+
+```sh
+pnpm add @excilone/core
+```
+
+The package targets Node.js 24 or later. The examples in `next` describe the
+repository build; switch to the stable documentation when working from npm.
+
+## Your first graph
+
+```ts
+import { createTask, createToken, resolve } from '@excilone/core'
+
+const Name = createToken('World')
+const Greeting = createTask({
+  using: { name: Name },
+  factory: ({ name }) => `Hello, ${name}!`,
+})
+
+await resolve(Greeting) // 'Hello, World!'
+await resolve(Greeting, { bindings: [Name.bind('Alice')] }) // 'Hello, Alice!'
+```
+
+`Greeting` declares the input it needs. The calling code selects which value to
+bind for this resolution, without changing the task.
+
+<DependencyGraph />
+
+## Where to go next
+
+- [Tasks and tokens](tasks-and-tokens/): compose units and infer inputs.
+- [Bindings and scopes](scopes/): override a value locally and see when the cache is reused.
+- [Error recovery](errors/) and [Services](services/): recover failed work and manage resources.
+- [Under the hood](internals/): follow the planner, resolver, and cleanup lifecycle.

@@ -1,0 +1,38 @@
+---
+title: Under the hood
+description: Follow a resolution from graph planning to resource cleanup.
+order: 50
+---
+
+`container.resolve(unit)` records what to resolve. Every `.get()` starts a
+separate evaluation with a root scope and an empty resolution cache.
+
+<ResolutionPipeline />
+
+## 1. Plan the graph
+
+The planner walks `using` edges and rejects cycles before factories run.
+For each unit it collects the tokens the unit needs, directly or transitively.
+A branch override masks that token for its parent. A global service resolves
+against the container's scope, so its requirements do not enter its
+consumer's local cache key.
+
+## 2. Look up values and share work
+
+The resolver walks the current scope toward the container scope. If no binding
+exists, it tries the token's defaults. The cache is keyed by the unit and
+the ordered identities of its effective bindings. It stores pending work as
+well as settled results and failures. Entering a branch creates a child scope;
+returning from it does not rewrite the parent scope.
+
+Task variants created with `mapError()` share the original execution but store
+separate recovery results. Service initialization can similarly be shared,
+either in this resolution or in the global service registry.
+
+## 3. Finish the lifecycle
+
+The resolver waits for work it already started, then disposes acquired local
+services in reverse dependency order. This also happens when a task fails.
+Global services belong to the container: shutdown first stops new resolutions,
+waits for active ones, then disposes global resources. If resolution and cleanup
+both fail, both errors are preserved.

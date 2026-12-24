@@ -1,0 +1,43 @@
+---
+title: Getting started
+description: Install and run the stable 0.5.0 release of @excilone/core.
+order: 0
+---
+
+This documentation targets `@excilone/core` **0.5.0**. The release supports
+named dependencies, scoped token bindings, lazy services, and deferred results.
+
+```sh
+pnpm add @excilone/core@0.5.0
+```
+
+## Run a task
+
+```ts
+import { createContainer, createTask, createToken } from '@excilone/core'
+
+const Name = createToken('World')
+const Greeting = createTask({
+  using: { name: Name },
+  factory: ({ name }) => `Hello, ${name}!`,
+})
+
+const container = createContainer()
+await container.resolve(Greeting).get() // 'Hello, World!'
+await container.resolve(Greeting, { bindings: [Name.bind('Alice')] }).get()
+// 'Hello, Alice!'
+```
+
+The container creates a separate resolution on each `.get()`. To share a
+resource across resolutions, register it as a service and close the container
+when the application shuts down.
+
+<DependencyGraph />
+
+## Where to go next
+
+- [Tasks and tokens](tasks-and-tokens/): compose units and infer inputs.
+- [Bindings and scopes](scopes/): try changing bindings and measuring cache reuse.
+- [Error recovery](errors/) and [Services](services/): handle failures and manage resources.
+- [Under the hood](internals/): follow the resolver, from planning to cleanup.
+- [Migration](migration/) and [API reference](api/): upgrade from 0.4 or look up a symbol.

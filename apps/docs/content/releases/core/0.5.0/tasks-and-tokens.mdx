@@ -1,0 +1,43 @@
+---
+title: Tasks and tokens
+description: Name dependencies, infer their types, and configure token defaults.
+order: 10
+---
+
+A **unit** is something the resolver understands. A **task** describes work and
+its dependencies. A **token** is a typed input. A [service](../services/) is a
+resource with an initialization and cleanup lifecycle.
+
+## Describe your dependencies
+
+`using` maps property names to units. The factory receives an object with those
+same keys, and TypeScript infers each value.
+
+```ts
+const DisplayName = createTask({
+  using: { user: User, locale: Locale },
+  factory: ({ user, locale }) => formatName(user, locale),
+})
+```
+
+Use `createTask()` for async graphs: it awaits its async dependencies. A
+`createSyncTask()` receives an async dependency as a promise, regardless of
+which container resolves it. Promise values from sync units, such as
+`createToken<Promise<T>>()`, are passed to a consumer as declared.
+
+## Choose how inputs are supplied
+
+```ts
+const Retries = createToken(3).withTag('retries')
+const AutomaticRetries = Retries.default('automatic' as const)
+
+await resolve(Retries) // 3
+await resolve(AutomaticRetries) // 'automatic'
+await resolve(AutomaticRetries, { bindings: [Retries.bind(5)] }) // 5
+```
+
+The lookup order is **nearest binding → variant default → base default**.
+`default()` changes only the variant and replaces its previous default;
+`bind()` still accepts the original token type. Calling `createToken()` with
+no argument leaves the token without a base default. Passing `undefined`
+explicitly gives it a valid default, as does passing `null`.

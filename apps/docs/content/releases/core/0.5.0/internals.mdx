@@ -1,0 +1,17 @@
+---
+title: Under the hood
+description: How 0.5.0 plans dependencies, keys its cache, and closes resources.
+order: 50
+---
+
+<ResolutionPipeline />
+
+1. **Plan.** The resolver walks the dependency graph, checks for cycles, and
+   records which tokens each unit reads directly or through its dependencies.
+2. **Evaluate.** The nearest scope provides each binding. The cache keys task
+   executions by the task and the effective binding objects. Reusing a binding
+   object in another scope can reuse the pending execution, value, or failure.
+3. **Clean up.** Local services close after the resolution, even on failure.
+   Global services close with the container after active resolutions finish.
+
+The [API reference](../api/) contains the public types and functions for this release.

@@ -1,0 +1,41 @@
+{
+  "name": "@excilone/docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:docs": "node scripts/prepare-docs.mjs",
+    "dev:site": "pnpm --filter @excilone/core build && pnpm prepare:docs && vite dev",
+    "build:site": "pnpm --filter @excilone/core build && pnpm prepare:docs && vite build && node scripts/check-site.mjs",
+    "check:site": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@excilone/core": "workspace:*",
+    "@excilone/core-stable": "npm:@excilone/core@0.5.0",
+    "@fontsource-variable/commissioner": "^5.3.1",
+    "@fontsource-variable/hubot-sans": "^5.3.1",
+    "@fontsource-variable/source-code-pro": "^5.3.2",
+    "@tanstack/react-router": "^1.171.7",
+    "@tanstack/react-start": "^1.170.3",
+    "fumadocs-core": "17.0.6",
+    "fumadocs-mdx": "^16.1.6",
+    "fumadocs-ui": "17.0.6",
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.2.0",
+    "@types/mdx": "^2.0.13",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "gray-matter": "^4.0.3",
+    "semver": "^7.7.4",
+    "tailwindcss": "^4.2.0",
+    "typedoc": "^0.28.20",
+    "typedoc-plugin-markdown": "^4.11.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6"
+  }
+}

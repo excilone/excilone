@@ -1,0 +1,31 @@
+---
+title: Bindings and scopes
+description: Isolate branch inputs and reuse work by binding identity.
+order: 20
+---
+
+A container can supply shared bindings. Each resolution can override them,
+and `withBindings()` can override them again for one branch. The nearest
+binding wins, and binding the same token twice *in one scope* is an error.
+
+```ts
+const container = createContainer({ bindings: [Locale.bind('en')] })
+const localized = withBindings(RenderPage, [Locale.bind('fr')])
+const page = await container.resolve(localized).get()
+```
+
+`container.resolve()` prepares a `Result`; `.get()` starts a new resolution.
+A container can serve concurrent requests without sharing their task caches.
+Register intentionally shared resources as [global services](../services/).
+
+## Cache by identity, not by value
+
+Excilone reuses a task result if the task and its **effective binding objects**
+are the same, including bindings consumed transitively. Two `bind('John')`
+calls produce different objects even though the strings are equal. Reinstalling
+the same binding object in a different branch can reuse the result.
+
+<BindingLab />
+
+A binding that no dependency reads does not affect the cache key. Returning to
+a parent scope lets you reuse the original combination after a branch override.

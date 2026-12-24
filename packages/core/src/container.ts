@@ -6,8 +6,10 @@ import {
   recover,
   registerErrorHandler,
 } from './resolution/error-handlers.js'
+import { planUnit } from './resolution/plan.js'
 import { resolveUnit } from './resolution/resolver.js'
 import type { Scope } from './resolution/scope.js'
+import { ResolutionLifecycle } from './resolution/services.js'
 import { type Binding, installBindings } from './units/bindings.js'
 import { definition } from './units/definition.js'
 import type { Unit } from './units/unit.js'
@@ -70,7 +72,7 @@ function defineContainer<S extends boolean>(
 ): Container<S> {
   return {
     resolve<T, USync extends boolean>(unit: Unit<T, USync>, options?: ResolutionOptions) {
-      return defineResult(sync, unit, () => getValue(unit, options))
+      return defineResult(sync, unit, (lifecycle) => getValue(unit, options, lifecycle))
     },
   }
 }
@@ -78,7 +80,7 @@ function defineContainer<S extends boolean>(
 function defineResult<T, S extends boolean, USync extends boolean, F = never>(
   sync: S,
   unit: Unit<T, USync>,
-  getValue: () => unknown,
+  getValue: (lifecycle?: ResolutionLifecycle) => unknown,
   errorHandlers?: ErrorHandlers
 ): Result<T, S, USync, F> {
   function getSync(): unknown {
@@ -90,13 +92,16 @@ function defineResult<T, S extends boolean, USync extends boolean, F = never>(
     }
   }
 
-  async function getAsync(): Promise<unknown> {
-    try {
-      return await getValue()
-    } catch (error) {
-      if (errorHandlers) return recover(errorHandlers, error)
-      throw error
-    }
+  function getAsync(): Promise<unknown> {
+    const lifecycle = new ResolutionLifecycle()
+    return lifecycle.run(async () => {
+      try {
+        return await getValue(sync ? undefined : lifecycle)
+      } catch (error) {
+        if (errorHandlers) return recover(errorHandlers, error)
+        throw error
+      }
+    })
   }
 
   return {
@@ -120,11 +125,16 @@ function createGetter(options?: ContainerOptions) {
 
   return function getValue<T, S extends boolean>(
     unit: Unit<T, S>,
-    options?: ResolutionOptions
+    options?: ResolutionOptions,
+    lifecycle?: ResolutionLifecycle
   ) {
+    const { serviceDepth } = planUnit(unit)
+    if (serviceDepth && !lifecycle) throw new SyncServiceResolutionError()
     const scope = options?.bindings
       ? { bindings: installBindings(options.bindings), parent: globalScope }
       : globalScope
-    return resolveUnit(unit, scope)
+    return resolveUnit(unit, scope, serviceDepth ? lifecycle : undefined)
   }
 }
+
+import { SyncServiceResolutionError } from './errors.js'

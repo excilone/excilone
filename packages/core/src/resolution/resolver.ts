@@ -1,10 +1,11 @@
-import { MissingBindingError } from '../errors.js'
+import { MissingBindingError, SyncServiceResolutionError } from '../errors.js'
 import { definition, type TaskDefinition } from '../units/definition.js'
 import type { Unit, UnitKey } from '../units/unit.js'
 import { recover } from './error-handlers.js'
 import { executeAsync, executeSync } from './execute.js'
-import { requiredTokens } from './plan.js'
+import { planUnit } from './plan.js'
 import { findBinding, type Scope } from './scope.js'
+import { initializeService, type ResolutionLifecycle } from './services.js'
 
 const missingBinding = Symbol()
 
@@ -19,9 +20,10 @@ function cacheNode(): CacheNode {
 
 export function resolveUnit<T, S extends boolean>(
   unit: Unit<T, S>,
-  scope: Scope
+  scope: Scope,
+  lifecycle?: ResolutionLifecycle
 ): S extends true ? T : Promise<T> {
-  requiredTokens(unit)
+  planUnit(unit)
   const cache = new WeakMap<Unit, CacheNode>()
 
   function cacheSlot(task: Unit, scope: Scope): CacheNode {
@@ -30,7 +32,7 @@ export function resolveUnit<T, S extends boolean>(
       node = cacheNode()
       cache.set(task, node)
     }
-    for (const token of requiredTokens(task)) {
+    for (const token of planUnit(task).tokens) {
       const identity = findBinding(scope, token)?.identity ?? missingBinding
       let child: CacheNode | undefined = node.children.get(identity)
       if (!child) {
@@ -52,6 +54,20 @@ export function resolveUnit<T, S extends boolean>(
       }
       case 'scope':
         return evaluate(current.unit, { bindings: current.bindings, parent: scope })
+      case 'service': {
+        if (!lifecycle) throw new SyncServiceResolutionError()
+        const slot = cacheSlot(unit, scope)
+        if (slot.entry?.ok) return slot.entry.value
+        const pending = lifecycle.services.acquire(
+          current,
+          planUnit(unit).serviceDepth,
+          async () =>
+            initializeService(current, await resolveDependencies(current, scope))
+        )
+        slot.entry = { ok: true, value: pending }
+        lifecycle.track(pending)
+        return pending
+      }
       case 'task': {
         const slot = cacheSlot(unit, scope)
         if (slot.entry) {
@@ -62,6 +78,7 @@ export function resolveUnit<T, S extends boolean>(
         if (current.sync) {
           try {
             const value = evaluateSync(current, scope)
+            lifecycle?.track(value)
             slot.entry = { ok: true, value }
             return value
           } catch (error) {
@@ -74,7 +91,8 @@ export function resolveUnit<T, S extends boolean>(
         slot.entry = { ok: true, value: pending }
         // Sync consumers may ignore a dependency's promise. Keep the rejection for
         // later consumers without reporting an unhandled rejection in that case.
-        void pending.catch(() => undefined)
+        if (lifecycle) lifecycle.track(pending)
+        else void pending.catch(() => undefined)
         return pending
       }
     }
@@ -103,12 +121,19 @@ export function resolveUnit<T, S extends boolean>(
         return recover(task.recovery.handlers, error)
       }
     }
+    return executeAsync(task, await resolveDependencies(task, scope))
+  }
+
+  async function resolveDependencies(
+    unit: Pick<TaskDefinition, 'dependencies'>,
+    scope: Scope
+  ) {
     const values: Record<UnitKey, unknown> = Object.create(null)
-    for (const [key, dependency] of task.dependencies) {
+    for (const [key, dependency] of unit.dependencies) {
       const value = evaluate(dependency, scope)
       values[key] = dependency[definition].sync ? value : await value
     }
-    return executeAsync(task, values)
+    return values
   }
 
   return evaluate(unit, scope) as S extends true ? T : Promise<T>

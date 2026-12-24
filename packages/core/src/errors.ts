@@ -36,3 +36,10 @@ export class ExecutionError extends ExciloneError {
     this.cause = originalError
   }
 }
+
+export class SyncServiceResolutionError extends ExciloneError {
+  constructor() {
+    super('Services must be resolved through an async container')
+    this.name = 'SyncServiceResolutionError'
+  }
+}

@@ -2,9 +2,14 @@ import { CycleError } from '../errors.js'
 import { definition, type TokenDefinition } from '../units/definition.js'
 import type { Unit } from '../units/unit.js'
 
-const planned = new WeakMap<Unit, readonly TokenDefinition[]>()
+interface UnitPlan {
+  readonly tokens: readonly TokenDefinition[]
+  readonly serviceDepth: number
+}
 
-export function requiredTokens(unit: Unit, visiting = new Set<Unit>()) {
+const planned = new WeakMap<Unit, UnitPlan>()
+
+export function planUnit(unit: Unit, visiting = new Set<Unit>()): UnitPlan {
   const existing = planned.get(unit)
   if (existing) return existing
 
@@ -15,24 +20,32 @@ export function requiredTokens(unit: Unit, visiting = new Set<Unit>()) {
   visiting.add(unit)
   const current = unit[definition]
   const tokens = new Set<TokenDefinition>()
+  let serviceDepth = 0
   switch (current.kind) {
     case 'token':
       tokens.add(current)
       break
-    case 'scope':
-      for (const token of requiredTokens(current.unit, visiting)) {
+    case 'scope': {
+      const child = planUnit(current.unit, visiting)
+      for (const token of child.tokens) {
         if (!current.bindings.has(token.identity)) tokens.add(token)
       }
+      serviceDepth = child.serviceDepth
       break
+    }
+    case 'service':
     case 'task':
       for (const [, dependency] of current.dependencies) {
-        for (const token of requiredTokens(dependency, visiting)) tokens.add(token)
+        const child = planUnit(dependency, visiting)
+        for (const token of child.tokens) tokens.add(token)
+        serviceDepth = Math.max(serviceDepth, child.serviceDepth)
       }
+      if (current.kind === 'service') serviceDepth++
       break
   }
   visiting.delete(unit)
 
-  const result = [...tokens]
+  const result = { tokens: [...tokens], serviceDepth }
   planned.set(unit, result)
   return result
 }
